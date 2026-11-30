@@ -1,6 +1,6 @@
 export const API_URL = 'https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc';
 export const DEFAULT_BRAND = '(주)삼안 국토개발본부';
-export const VERSION = '2.0.1';
+export const VERSION = '2.1.0';
 export class UserError extends Error { constructor(message, code = '') { super(message); this.code = code; } }
 export const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
 const pick = (item, ...keys) => clean(keys.map(k => item[k]).find(v => v !== undefined && v !== null && v !== ''));
@@ -13,11 +13,28 @@ export function parseDate(value) {
   if (!Number.isFinite(Date.parse(day + 'T00:00:00Z'))) return '';
   return d.length >= 12 ? `${day}T${d.slice(8,10)}:${d.slice(10,12)}:00+09:00` : day;
 }
+export function formatAnnouncementDate(value) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '미제공';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value} (시간 미제공)`;
+  return new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false }).format(new Date(value));
+}
+export function formatBudgetInput(value) {
+  const digits=String(value??'').trim().replaceAll(',','');
+  if (!/^\d*$/.test(digits)) throw new UserError('최소 예산금액은 0 이상의 정수로 입력하세요.');
+  return digits.replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+(?!\d))/g,',');
+}
+export function parseBudgetInput(value) {
+  const digits=String(value??'').trim().replaceAll(',','');
+  if (!/^\d+$/.test(digits)) throw new UserError('최소 예산금액은 0 이상의 정수로 입력하세요.');
+  const amount=Number(digits);
+  if (!Number.isSafeInteger(amount)||amount>1e15) throw new UserError('최소 예산금액을 확인하세요.');
+  return amount;
+}
 export function normalize(item) {
   const title = pick(item, 'prdctClsfcNoNm', 'specNm', 'bidNtceNm', '사업명');
   const organization = pick(item, 'dminsttNm', 'rlDminsttNm', 'demandInsttNm', '수요기관');
   const number = pick(item, 'bfSpecRgstNo', 'bfSpecRegNo', 'preSpecRgstNo', 'preSpecRegNo', 'preSpecNo', '사전규격등록번호');
-  const date = parseDate(pick(item, 'bfSpecRgstDt', 'rgstDt', 'rcptDt', 'rlsDt', 'registDt', '진행일자'));
+  const date = parseDate(pick(item, 'bfSpecRgstDt', 'rgstDt', 'rlsDt', 'registDt', '공고일시', '진행일자'));
   const amount = pick(item, 'asignBdgtAmt', 'bdgtAmt', 'budgetAmt', '예산금액').replace(/[^\d.]/g, '');
   return { id: number ? `spec:${number}` : `seed:${JSON.stringify([title, organization, date])}`, number, title, organization,
     announcer: pick(item, 'orderInsttNm', 'ntceInsttNm', '공고기관'),
@@ -47,23 +64,31 @@ export function prune(state, weeks, now = new Date()) {
 }
 export function merge(state, incoming, weeks, now = new Date(), { includeExisting = false } = {}) {
   const result = prune(state, weeks, now), known = new Set(result.known_keys), active = new Set(result.events.map(e => e.key));
-  const baseline = !!result.initial_sync_pending, silent = baseline || includeExisting; let added = 0, loaded = 0;
+  const baseline = !!result.initial_sync_pending, silent = baseline || includeExisting, newKeys=[]; let added = 0, loaded = 0;
   for (const r of incoming) {
     // Existing IDs stay hidden after deletion/expiry unless the user explicitly reloads them.
     if (!active.has(r.id) && (!known.has(r.id) || silent)) {
       result.events.push({ key: r.id, detected_at: now.toISOString(), read: silent });
-      active.add(r.id); loaded++; if (!silent) added++;
+      active.add(r.id); loaded++; if (!silent) { added++; newKeys.push(r.id); }
     }
     known.add(r.id); if (active.has(r.id)) result.records[r.id] = r;
   }
   Object.assign(result, { known_keys: [...known], initial_sync_pending: false, last_success_at: now.toISOString(), last_query_count: incoming.length, failures: 0, last_error: '' });
-  return { state: result, added, baseline, loaded };
+  return { state: result, added, baseline, loaded, newKeys };
 }
 export function removeSelected(state, ids) {
   const next = structuredClone(state), selected = new Set(ids);
   next.known_keys = [...new Set([...next.known_keys, ...Object.keys(next.records)])];
   next.events = next.events.filter(e => !selected.has(e.key));
   for (const id of selected) delete next.records[id];
+  return next;
+}
+export function migrateConfig(input, defaults) {
+  const next=structuredClone(input);
+  if ((next.notification_defaults_revision||0)<defaults.notification_defaults_revision) {
+    if (next.notification?.interval_seconds===300) next.notification.interval_seconds=defaults.notification.interval_seconds;
+    next.notification_defaults_revision=defaults.notification_defaults_revision;
+  }
   return next;
 }
 export function validateConfig(input, defaults) {
@@ -85,6 +110,9 @@ export function validateConfig(input, defaults) {
 export function inSchedule(c, now = new Date()) {
   const d = new Date(+now + 9 * 3600000), n = c.notification;
   return c.auto_enabled !== false && (!n.weekdays_only || ![0,6].includes(d.getUTCDay())) && (!n.business_hours_only || (d.getUTCHours() >= n.start_hour && d.getUTCHours() < n.end_hour));
+}
+export function automaticQueryDue(config, lastAttempt, now = Date.now()) {
+  return inSchedule(config,new Date(now)) && now-lastAttempt >= config.notification.interval_seconds*1000;
 }
 const ERRORS = { '20':'사전규격정보서비스의 활용신청·승인 상태를 확인하세요.', '22':'일일 API 호출 한도를 초과했습니다.', '23':'초당 API 호출 한도를 초과했습니다. 잠시 후 재확인하세요.', '29':'API에서 현재 네트워크 IP를 차단했습니다.', '30':'인증키가 등록되지 않았습니다. 키와 사전규격정보서비스의 활용신청을 확인하세요.', '31':'API 이용 기간이 만료되었습니다. 공공데이터포털에서 갱신하세요.', '10':'API 조회 조건이 올바르지 않습니다.' };
 export function parseResponse(raw, status = 200) {

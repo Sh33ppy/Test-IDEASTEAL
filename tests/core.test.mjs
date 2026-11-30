@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { initialState, normalize, merge, prune, removeSelected, parseResponse, fetchRecords, validateConfig, inSchedule, kstDay } from '../core.mjs';
+import { initialState, normalize, merge, prune, removeSelected, parseResponse, fetchRecords, migrateConfig, validateConfig, inSchedule, automaticQueryDue, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput } from '../core.mjs';
 import { makeXlsx } from '../xlsx.mjs';
 const defaults=JSON.parse(await readFile(new URL('../assets/defaults.json',import.meta.url),'utf8'));
 const config=validateConfig(defaults,defaults);
@@ -10,6 +10,7 @@ const record=(number,title='공원 조성 설계 용역')=>normalize({bfSpecRgst
 test('first query displays existing notices silently, a later new number triggers a new event',()=>{
   const first=merge(initialState(),[record('100')],1,now);assert.equal(first.baseline,true);assert.equal(first.added,0);assert.equal(first.loaded,1);assert.equal(first.state.events.length,1);assert.equal(first.state.events[0].read,true);assert.equal(first.state.records['spec:100'].title,'공원 조성 설계 용역');
   const second=merge(first.state,[record('100'),record('101')],1,now);assert.equal(second.added,1);assert.equal(second.state.events.length,2);assert.equal(second.state.events.find(e=>e.key==='spec:101').read,false);
+  assert.deepEqual(first.newKeys,[]);assert.deepEqual(second.newKeys,['spec:101']);
   assert.equal(merge(second.state,[record('101','공원 조성 변경')],1,now).added,0);
 });
 test('the old 26-result empty baseline can be explicitly loaded without new alerts',()=>{
@@ -18,6 +19,7 @@ test('the old 26-result empty baseline can be explicitly loaded without new aler
   const ordinary=merge(old,records,1,now);assert.equal(ordinary.state.events.length,0);
   const recovered=merge(old,records,1,now,{includeExisting:true});
   assert.equal(recovered.loaded,26);assert.equal(recovered.added,0);assert.equal(Object.keys(recovered.state.records).length,26);assert.ok(recovered.state.events.every(e=>e.read));
+  assert.deepEqual(recovered.newKeys,[]);
   const repeated=merge(JSON.parse(JSON.stringify(recovered.state)),records,1,now);assert.equal(repeated.loaded,0);assert.equal(repeated.added,0);assert.equal(repeated.state.events.length,26);
 });
 test('initial existing notice details are refreshed without resetting read state or age',()=>{
@@ -71,6 +73,33 @@ test('business schedule uses Korea time and manual queries need not use this gat
 test('configuration validates weeks, timing and removes credentials before backup',()=>{
   assert.equal(config.api_key,undefined);assert.throws(()=>validateConfig({...config,retention_weeks:0},defaults));
   assert.throws(()=>validateConfig({...config,notification:{...config.notification,start_hour:20,end_hour:8}},defaults));
+});
+test('60-minute default upgrades the old 5-minute default once and preserves user intervals',()=>{
+  assert.equal(config.notification.interval_seconds,3600);
+  const old={...config,notification:{...config.notification,interval_seconds:300}};delete old.notification_defaults_revision;
+  const migrated=migrateConfig(old,defaults);assert.equal(migrated.notification.interval_seconds,3600);assert.equal(old.notification.interval_seconds,300);
+  const custom={...old,notification:{...old.notification,interval_seconds:600}};assert.equal(migrateConfig(custom,defaults).notification.interval_seconds,600);
+  const chosen={...migrated,notification:{...migrated.notification,interval_seconds:300}};assert.equal(migrateConfig(chosen,defaults).notification.interval_seconds,300);
+});
+test('automatic checks become due at 60 minutes, honoring pause and business hours',()=>{
+  const last=+now;
+  assert.equal(automaticQueryDue(config,last,last+59*60000+59999),false);
+  assert.equal(automaticQueryDue(config,last,last+60*60000),true);
+  assert.equal(automaticQueryDue({...config,auto_enabled:false},last,last+60*60000),false);
+  assert.equal(automaticQueryDue(config,last,Date.parse('2026-11-30T11:00:00Z')),false);
+});
+test('comma-separated minimum budget round-trips exactly and rejects invalid amounts',()=>{
+  assert.equal(formatBudgetInput(10000000),'10,000,000');assert.equal(formatBudgetInput('10,000,000'),'10,000,000');
+  assert.equal(parseBudgetInput('10,000,000'),10000000);assert.equal(parseBudgetInput('0'),0);
+  assert.equal(formatBudgetInput('0001000'),'1,000');assert.equal(formatBudgetInput(''),'');
+  for(const value of ['-100','1.5','10만원','','10000000000000000'])assert.throws(()=>parseBudgetInput(value));
+  const changed=validateConfig({...config,min_budget_amount:parseBudgetInput('10,000,000')},defaults);assert.equal(changed.min_budget_amount,10000000);
+});
+test('announcement time uses API registration time rather than receipt or discovery time',()=>{
+  const r=normalize({bfSpecRgstNo:'date-test',prdctClsfcNoNm:'공원 설계',rgstDt:'2026-11-28 00:11:20',rcptDt:'2026-11-28 00:13:25'});
+  assert.equal(r.date,'2026-11-28T00:11:00+09:00');assert.equal(formatAnnouncementDate(r.date),'2026-11-28 00:11');
+  assert.equal(formatAnnouncementDate('2026-11-28'),'2026-11-28 (시간 미제공)');assert.equal(formatAnnouncementDate(''),'미제공');
+  assert.equal(normalize({rcptDt:'2026-11-28 00:13:25'}).date,'');
 });
 test('Excel export uses literal strings for formulas, supports Korean and freezes the header',async()=>{
   const bytes=makeXlsx([['사업명','금액'],['=HYPERLINK("https://invalid.example")',70000000],['삼안 & 공원',null]]);

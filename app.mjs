@@ -1,11 +1,12 @@
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, validateConfig, inSchedule, fetchRecords, detailUrl, kstDay } from './core.mjs?v=2.0.1';
-import { makeXlsx } from './xlsx.mjs?v=2.0.1';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput } from './core.mjs?v=2.1.0';
+import { makeXlsx } from './xlsx.mjs?v=2.1.0';
 
 const $ = id => document.getElementById(id);
 const PREFIX = 'saman.prespec.web.v2.';
 const STORE = PREFIX + 'state', CONFIG = PREFIX + 'config', KEY = PREFIX + 'api-key';
 const defaults = await fetch('./assets/defaults.json', { cache:'no-cache' }).then(r => { if (!r.ok) throw new Error('기본 설정을 불러오지 못했습니다.'); return r.json(); });
 let config, state, apiKey = '', busy = false, filter = 'all', query = '', selected = new Set(), lastAttempt = 0, timer, audio;
+const pendingNoticeIds=new Set();
 const money = new Intl.NumberFormat('ko-KR');
 const clock = new Intl.DateTimeFormat('ko-KR', { timeZone:'Asia/Seoul', hour:'2-digit', minute:'2-digit', hour12:false });
 const fullDate = new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Seoul', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false });
@@ -20,6 +21,11 @@ function loadJson(name, fallback) {
   catch { localStorage.setItem(name + '.recovery.' + Date.now(), raw); toast('손상된 저장 자료를 복구용으로 보존했습니다. 설정에서 목록을 가져올 수 있습니다.'); return structuredClone(fallback); }
 }
 function latestState() { const value = loadJson(STORE, initialState()); if (!validState(value)) throw new UserError('목록 저장 형식이 올바르지 않습니다. 설정에서 백업을 가져오세요.'); return value; }
+function readConfig() {
+  const saved=loadJson(CONFIG,defaults), migrated=migrateConfig(saved,defaults), next=validateConfig(migrated,defaults);
+  if (JSON.stringify(saved)!==JSON.stringify(migrated)) localStorage.setItem(CONFIG,JSON.stringify(next));
+  return next;
+}
 function commit(next) {
   try { localStorage.setItem(STORE, JSON.stringify(next)); }
   catch { throw new UserError('브라우저 저장 공간이 부족하거나 저장이 차단되었습니다. 먼저 목록을 백업하고 브라우저 설정을 확인하세요.'); }
@@ -27,7 +33,7 @@ function commit(next) {
 }
 function mutate(action) { commit(action(latestState())); render(); }
 try {
-  config = validateConfig(loadJson(CONFIG, defaults), defaults);
+  config = readConfig();
   state = latestState(); apiKey = sessionStorage.getItem(KEY) || localStorage.getItem(KEY) || '';
   commit(prune(state, config.retention_weeks));
 } catch (error) {
@@ -55,7 +61,7 @@ function render() {
     const read = el('td'); read.append(el('span','badge'+(r.read?'':' new'),r.read?'읽음':'신규')); row.append(read);
     const title = el('td'), link = r.number ? el('a','record-title',r.title) : el('span','record-title',r.title);
     if(r.number){ link.href=detailUrl(r.number);link.target='_blank';link.rel='noopener noreferrer';link.addEventListener('click',()=>markRead([r.id])); }
-    title.append(link,el('span','record-subtitle',`${r.category || '용역'} · 발견 ${fmt(r.detectedAt)}`)); row.append(title);
+    title.append(link,el('span','record-subtitle',`${r.category || '용역'} · 공고 일시 ${formatAnnouncementDate(r.date)}`)); row.append(title);
     row.append(el('td','',r.organization||'—'),el('td','numeric',r.budget===null?'미기재':money.format(r.budget)+' 원'));
     row.append(el('td','deadline'+(r.deadline&&Date.parse(r.deadline)>=Date.now()&&Date.parse(r.deadline)-Date.now()<3*86400000?' urgent':''),fmt(r.deadline)),el('td','number-cell',r.number||'—'));
     row.addEventListener('dblclick',event=>{if(!event.target.closest('a,input,button'))openDetail(r);});
@@ -89,6 +95,16 @@ function render() {
 function markRead(ids) { try { const chosen=new Set(ids);mutate(next=>{for(const e of next.events)if(chosen.has(e.key))e.read=true;return next;}); }catch(e){toast(e.message);} }
 function openDetail(r) { if(!r.number){toast('사전규격등록번호가 없습니다.');return;} const opened=window.open(detailUrl(r.number),'_blank','noopener,noreferrer');void opened;markRead([r.id]);navigator.clipboard?.writeText(r.number).then(()=>toast('등록번호를 복사했습니다. 홈페이지에서 상세 화면이 열리지 않으면 검색에 사용하세요.')).catch(()=>{}); }
 function beep() { if(!config.notification.sound)return;try{audio ||= new (window.AudioContext||window.webkitAudioContext)();if(audio.state!=='running')return;const osc=audio.createOscillator(),gain=audio.createGain();osc.connect(gain);gain.connect(audio.destination);osc.frequency.value=740;gain.gain.setValueAtTime(.07,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.28);osc.start();osc.stop(audio.currentTime+.3);}catch{} }
+function showNewNoticeAlarm(ids) {
+  for (const id of ids) if (state.records[id]) pendingNoticeIds.add(id);
+  const records=[...pendingNoticeIds].map(id=>state.records[id]).filter(Boolean);
+  if (!records.length) return;
+  $('new-notice-message').textContent=`새로운 사전규격 공고 ${money.format(records.length)}건이 조회되었습니다.`;
+  $('new-notice-time').textContent=`조회 시각 ${fmt(state.last_success_at)} · 한국시간`;
+  $('new-notice-list').replaceChildren(...records.slice(-3).reverse().map(r=>el('li','',r.title)));
+  const more=records.length-3;$('new-notice-more').hidden=more<=0;$('new-notice-more').textContent=more>0?`외 ${money.format(more)}건은 목록에서 확인하세요.`:'';
+  if (!$('new-notice-dialog').open) $('new-notice-dialog').showModal();
+}
 async function performCheck({ includeExisting = false } = {}) {
   if(busy)return;
   if(!apiKey){showSettings();status('API 인증키를 입력한 뒤 재확인을 눌러주세요.');return;}
@@ -99,7 +115,7 @@ async function performCheck({ includeExisting = false } = {}) {
     commit(result.state);
     if(includeExisting){filter='all';query='';$('search-input').value='';document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter==='all';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});}
     status(includeExisting?`기존 공고 불러오기 완료 · ${result.loaded}건을 목록에 추가 · 기존 공고는 읽음 처리` : result.baseline?`최초 조회 완료 · 기존 ${result.loaded}건을 목록에 표시 · 기존 공고는 읽음 처리, 이후 신규 공고부터 알림`:`조회 완료 · 이번 신규 ${result.added}건 · 보관 목록 ${state.events.length}건 · 조건에 맞는 조회 결과 ${records.length}건`);
-    if(result.added){toast(`새 사전규격 공고 ${result.added}건이 등록되었습니다.`);beep();}
+    if(result.added){toast(`새 사전규격 공고 ${result.added}건이 등록되었습니다.`);beep();showNewNoticeAlarm(result.newKeys);}
   }catch(error){const message=error instanceof UserError?error.message:'조회 결과를 저장하지 못했습니다. 브라우저 저장 공간과 설정을 확인하세요.';try{mutate(next=>({...next,failures:(next.failures||0)+1,last_error:message}));}catch{}status(`${message}${error.code?' ('+error.code+')':''}`,'error');}
   finally{busy=false;render();}
 }
@@ -111,17 +127,24 @@ function showSettings() {
   const c=config,n=c.notification;
   $('api-key').value=apiKey;$('api-key').type='password';$('toggle-key').textContent='표시';$('remember-key').checked=!!localStorage.getItem(KEY);
   $('include-keywords').value=c.search_keywords.join(', ');$('exclude-keywords').value=c.exclude_keywords.join(', ');
-  $('min-budget').value=c.min_budget_amount;$('retention-weeks').value=c.retention_weeks;$('interval').value=n.interval_seconds/60;$('start-hour').value=n.start_hour;$('end-hour').value=n.end_hour;
+  $('min-budget').value=formatBudgetInput(c.min_budget_amount);$('min-budget').setCustomValidity('');$('retention-weeks').value=c.retention_weeks;$('interval').value=n.interval_seconds/60;$('start-hour').value=n.start_hour;$('end-hour').value=n.end_hour;
   $('weekdays').checked=n.weekdays_only;$('hours-only').checked=n.business_hours_only;$('sound').checked=n.sound;$('settings-error').textContent='';$('settings-dialog').showModal();
 }
 function download(content,name,type){const url=URL.createObjectURL(new Blob([content],{type})),link=el('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 $('settings-button').addEventListener('click',showSettings);
 document.querySelectorAll('.close-dialog').forEach(button=>button.addEventListener('click',()=>$('settings-dialog').close()));
 $('toggle-key').addEventListener('click',()=>{const hidden=$('api-key').type==='password';$('api-key').type=hidden?'text':'password';$('toggle-key').textContent=hidden?'숨김':'표시';});
+$('min-budget').addEventListener('input',event=>{
+  const input=event.target,left=input.value.slice(0,input.selectionStart??input.value.length).replace(/\D/g,'').length;
+  try {
+    input.value=formatBudgetInput(input.value);input.setCustomValidity('');
+    let caret=0,digits=0;while(caret<input.value.length&&digits<left){if(/\d/.test(input.value[caret]))digits++;caret++;}input.setSelectionRange(caret,caret);
+  } catch(error){input.setCustomValidity(error.message);}
+});
 $('settings-form').addEventListener('submit',event=>{
   event.preventDefault();
   try{
-    const next=validateConfig({...config,search_keywords:$('include-keywords').value.split(','),exclude_keywords:$('exclude-keywords').value.split(','),min_budget_amount:Number($('min-budget').value),retention_weeks:Number($('retention-weeks').value),notification:{interval_seconds:Number($('interval').value)*60,start_hour:Number($('start-hour').value),end_hour:Number($('end-hour').value),weekdays_only:$('weekdays').checked,business_hours_only:$('hours-only').checked,sound:$('sound').checked}},defaults);
+    const next=validateConfig({...config,search_keywords:$('include-keywords').value.split(','),exclude_keywords:$('exclude-keywords').value.split(','),min_budget_amount:parseBudgetInput($('min-budget').value),retention_weeks:Number($('retention-weeks').value),notification:{interval_seconds:Number($('interval').value)*60,start_hour:Number($('start-hour').value),end_hour:Number($('end-hour').value),weekdays_only:$('weekdays').checked,business_hours_only:$('hours-only').checked,sound:$('sound').checked}},defaults);
     const key=$('api-key').value.trim();
     localStorage.setItem(CONFIG,JSON.stringify(next));
     if($('remember-key').checked){localStorage.setItem(KEY,key);sessionStorage.removeItem(KEY);}else{sessionStorage.setItem(KEY,key);localStorage.removeItem(KEY);}
@@ -132,6 +155,9 @@ $('settings-form').addEventListener('submit',event=>{
 $('check-button').addEventListener('click',()=>{try{audio ||= new(window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{});}catch{}check();});
 $('empty-action').addEventListener('click',()=>apiKey?check({includeExisting:!state.initial_sync_pending&&state.last_query_count>0}):showSettings());
 $('pause-button').addEventListener('click',()=>{try{const next={...config,auto_enabled:!config.auto_enabled};localStorage.setItem(CONFIG,JSON.stringify(next));config=next;render();status(config.auto_enabled?'자동조회를 재개했습니다.':'자동조회를 일시정지했습니다. 재확인은 계속 사용할 수 있습니다.');}catch{toast('설정을 저장하지 못했습니다.');}});
+$('new-notice-close').addEventListener('click',()=>$('new-notice-dialog').close());
+$('new-notice-dialog').addEventListener('close',()=>pendingNoticeIds.clear());
+$('new-notice-view').addEventListener('click',()=>{filter='unread';query='';$('search-input').value='';document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter==='unread';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});$('new-notice-dialog').close();render();$('list-title').scrollIntoView({block:'start'});});
 $('read-selected').addEventListener('click',()=>markRead([...selected]));$('read-all').addEventListener('click',()=>markRead(state.events.map(e=>e.key)));
 $('delete-button').addEventListener('click',()=>{if(!selected.size)return;try{const count=selected.size;mutate(next=>removeSelected(next,selected));selected.clear();render();toast(`${count}건을 목록에서 삭제했습니다.`);}catch(e){toast(e.message);}});
 $('select-all').addEventListener('change',()=>{const checked=$('select-all').checked;for(const r of shownRecords())checked?selected.add(r.id):selected.delete(r.id);render();});
@@ -171,8 +197,8 @@ $('branding-form').addEventListener('submit',async event=>{
     localStorage.setItem(PREFIX+'brand',JSON.stringify({label,checksum:await digestLabel(label)}));$('brand-label').textContent=label;$('branding-password').value='';$('branding-dialog').close();toast('소속 표기를 변경했습니다.');
   }catch(error){$('branding-error').textContent=error instanceof UserError?error.message:'표기를 저장하지 못했습니다. HTTPS 주소에서 다시 확인하세요.';}finally{button.disabled=false;}
 });
-window.addEventListener('storage',event=>{try{if(event.key===STORE){state=latestState();render();}if(event.key===CONFIG){config=validateConfig(loadJson(CONFIG,defaults),defaults);render();}}catch{status('다른 탭의 목록을 읽지 못했습니다. 페이지를 새로 고쳐주세요.','error');}});
-async function tick(){if(busy)return;try{const next=prune(latestState(),config.retention_weeks);if(JSON.stringify(next)!==JSON.stringify(state)){commit(next);render();}else render();if(apiKey&&inSchedule(config)&&Date.now()-lastAttempt>=config.notification.interval_seconds*1000)await check();}catch(error){status(error instanceof UserError?error.message:'브라우저 저장 상태를 확인하세요.','error');}}
+window.addEventListener('storage',event=>{try{if(event.key===STORE){state=latestState();render();}if(event.key===CONFIG){config=readConfig();render();}}catch{status('다른 탭의 목록을 읽지 못했습니다. 페이지를 새로 고쳐주세요.','error');}});
+async function tick(){if(busy)return;try{const next=prune(latestState(),config.retention_weeks);if(JSON.stringify(next)!==JSON.stringify(state)){commit(next);render();}else render();if(apiKey&&automaticQueryDue(config,lastAttempt))await check();}catch(error){status(error instanceof UserError?error.message:'브라우저 저장 상태를 확인하세요.','error');}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
 window.addEventListener('pagehide',()=>{$('api-key').value='';$('branding-password').value='';});
 $('brand-label').textContent=await readBrand();

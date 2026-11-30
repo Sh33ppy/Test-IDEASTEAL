@@ -83,8 +83,9 @@
   "retention_weeks": 1,
   "min_budget_amount": 50000000,
   "include_today_without_keywords": false,
+  "notification_defaults_revision": 1,
   "notification": {
-    "interval_seconds": 300,
+    "interval_seconds": 3600,
     "business_hours_only": true,
     "start_hour": 8,
     "end_hour": 19,
