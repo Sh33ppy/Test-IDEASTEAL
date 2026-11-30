@@ -7,10 +7,24 @@ const defaults=JSON.parse(await readFile(new URL('../assets/defaults.json',impor
 const config=validateConfig(defaults,defaults);
 const now=new Date('2026-11-30T03:00:00Z');
 const record=(number,title='공원 조성 설계 용역')=>normalize({bfSpecRgstNo:number,prdctClsfcNoNm:title,asignBdgtAmt:'70000000',dminsttNm:'시험기관',bfSpecRgstDt:'202611301000',opninRgstClseDt:'202612071800'});
-test('first successful query establishes a baseline, a new number creates an event',()=>{
-  const first=merge(initialState(),[record('100')],1,now);assert.equal(first.baseline,true);assert.equal(first.added,0);assert.equal(first.state.events.length,0);
-  const second=merge(first.state,[record('100'),record('101')],1,now);assert.equal(second.added,1);assert.equal(second.state.events[0].key,'spec:101');
+test('first query displays existing notices silently, a later new number triggers a new event',()=>{
+  const first=merge(initialState(),[record('100')],1,now);assert.equal(first.baseline,true);assert.equal(first.added,0);assert.equal(first.loaded,1);assert.equal(first.state.events.length,1);assert.equal(first.state.events[0].read,true);assert.equal(first.state.records['spec:100'].title,'공원 조성 설계 용역');
+  const second=merge(first.state,[record('100'),record('101')],1,now);assert.equal(second.added,1);assert.equal(second.state.events.length,2);assert.equal(second.state.events.find(e=>e.key==='spec:101').read,false);
   assert.equal(merge(second.state,[record('101','공원 조성 변경')],1,now).added,0);
+});
+test('the old 26-result empty baseline can be explicitly loaded without new alerts',()=>{
+  const records=Array.from({length:26},(_,i)=>record(String(i+100)));
+  const old={...initialState(),initial_sync_pending:false,known_keys:records.map(r=>r.id),last_query_count:26,last_success_at:now.toISOString()};
+  const ordinary=merge(old,records,1,now);assert.equal(ordinary.state.events.length,0);
+  const recovered=merge(old,records,1,now,{includeExisting:true});
+  assert.equal(recovered.loaded,26);assert.equal(recovered.added,0);assert.equal(Object.keys(recovered.state.records).length,26);assert.ok(recovered.state.events.every(e=>e.read));
+  const repeated=merge(JSON.parse(JSON.stringify(recovered.state)),records,1,now);assert.equal(repeated.loaded,0);assert.equal(repeated.added,0);assert.equal(repeated.state.events.length,26);
+});
+test('initial existing notice details are refreshed without resetting read state or age',()=>{
+  const first=merge(initialState(),[record('100')],1,now);const detected=first.state.events[0].detected_at;
+  first.state.events[0].read=false;
+  const next=merge(first.state,[record('100','공원 설계 변경')],1,new Date(+now+3600000));
+  assert.equal(next.added,0);assert.equal(next.state.records['spec:100'].title,'공원 설계 변경');assert.equal(next.state.events[0].detected_at,detected);assert.equal(next.state.events[0].read,false);
 });
 test('retention at the seven-day boundary removes both read and unread contents and keeps identities',()=>{
   const s=initialState();s.initial_sync_pending=false;
@@ -23,6 +37,15 @@ test('selected deletion persists through serialization and re-query',()=>{
   const s=initialState();s.initial_sync_pending=false;const result=merge(s,[record('100'),record('101')],1,now);
   const deleted=JSON.parse(JSON.stringify(removeSelected(result.state,['spec:100'])));
   assert.equal(deleted.events.length,1);assert.equal(deleted.records['spec:100'],undefined);assert.equal(merge(deleted,[record('100'),record('101')],1,now).added,0);
+});
+test('manually reloading deleted notices is silent and preserves remaining unread notices',()=>{
+  const first=merge(initialState(),[record('100')],1,now);
+  const second=merge(first.state,[record('100'),record('101')],1,now);
+  const deleted=removeSelected(second.state,['spec:100']);
+  const recovered=merge(deleted,[record('100'),record('101')],1,now,{includeExisting:true});
+  assert.equal(recovered.loaded,1);assert.equal(recovered.added,0);
+  assert.equal(recovered.state.events.find(e=>e.key==='spec:100').read,true);
+  assert.equal(recovered.state.events.find(e=>e.key==='spec:101').read,false);
 });
 test('JSON and XML authentication errors expose useful codes without reflected keys',()=>{
   for(const raw of ['<OpenAPI_ServiceResponse><returnReasonCode>30</returnReasonCode><returnAuthMsg>secret-key</returnAuthMsg></OpenAPI_ServiceResponse>',JSON.stringify({OpenAPI_ServiceResponse:{cmmMsgHeader:{returnReasonCode:'30',returnAuthMsg:'secret-key'}}})]){

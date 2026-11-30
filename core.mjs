@@ -1,6 +1,6 @@
 export const API_URL = 'https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc';
 export const DEFAULT_BRAND = '(주)삼안 국토개발본부';
-export const VERSION = '2.0.0';
+export const VERSION = '2.0.1';
 export class UserError extends Error { constructor(message, code = '') { super(message); this.code = code; } }
 export const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
 const pick = (item, ...keys) => clean(keys.map(k => item[k]).find(v => v !== undefined && v !== null && v !== ''));
@@ -45,15 +45,19 @@ export function prune(state, weeks, now = new Date()) {
   result.records = Object.fromEntries(Object.entries(result.records).filter(([id]) => active.has(id)));
   return result;
 }
-export function merge(state, incoming, weeks, now = new Date()) {
+export function merge(state, incoming, weeks, now = new Date(), { includeExisting = false } = {}) {
   const result = prune(state, weeks, now), known = new Set(result.known_keys), active = new Set(result.events.map(e => e.key));
-  const baseline = !!result.initial_sync_pending; let added = 0;
+  const baseline = !!result.initial_sync_pending, silent = baseline || includeExisting; let added = 0, loaded = 0;
   for (const r of incoming) {
-    if (!known.has(r.id) && !baseline) { result.events.push({ key: r.id, detected_at: now.toISOString(), read: false }); active.add(r.id); added++; }
+    // Existing IDs stay hidden after deletion/expiry unless the user explicitly reloads them.
+    if (!active.has(r.id) && (!known.has(r.id) || silent)) {
+      result.events.push({ key: r.id, detected_at: now.toISOString(), read: silent });
+      active.add(r.id); loaded++; if (!silent) added++;
+    }
     known.add(r.id); if (active.has(r.id)) result.records[r.id] = r;
   }
   Object.assign(result, { known_keys: [...known], initial_sync_pending: false, last_success_at: now.toISOString(), last_query_count: incoming.length, failures: 0, last_error: '' });
-  return { state: result, added, baseline };
+  return { state: result, added, baseline, loaded };
 }
 export function removeSelected(state, ids) {
   const next = structuredClone(state), selected = new Set(ids);
