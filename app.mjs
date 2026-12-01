@@ -1,8 +1,8 @@
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput,parseKeywords } from './core.mjs?v=3.1.2';
-import { makeXlsx } from './xlsx.mjs?v=3.1.2';
-import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange} from './bids.mjs?v=3.1.2';
-import {initBidSearch} from './bid-search.mjs?v=3.1.2';
-import {alertStoreKey} from './tools.mjs?v=3.1.2';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput,parseKeywords } from './core.mjs?v=3.1.3';
+import { makeXlsx } from './xlsx.mjs?v=3.1.3';
+import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange} from './bids.mjs?v=3.1.3';
+import {initBidSearch} from './bid-search.mjs?v=3.1.3';
+import {alertStoreKey} from './tools.mjs?v=3.1.3';
 
 const $ = id => document.getElementById(id);
 const PREFIX = 'saman.prespec.web.v2.';
