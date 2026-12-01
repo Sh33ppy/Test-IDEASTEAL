@@ -1,4 +1,4 @@
-import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=3.1.1';
+import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=3.1.2';
 const frames=new Map();let active='';let pending=null;
 const navigation=document.getElementById('tool-navigation'),stage=document.getElementById('tool-stage');
 const allowed=new Map(TOOLS.map(tool=>[tool.id,tool]));
