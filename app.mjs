@@ -1,7 +1,7 @@
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput } from './core.mjs?v=3.0.0';
-import { makeXlsx } from './xlsx.mjs?v=3.0.0';
-import {fetchBidRecords,normalizeBid,bidDetailUrl} from './bids.mjs?v=3.0.0';
-import {alertStoreKey} from './tools.mjs?v=3.0.0';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput } from './core.mjs?v=3.0.1';
+import { makeXlsx } from './xlsx.mjs?v=3.0.1';
+import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords} from './bids.mjs?v=3.0.1';
+import {alertStoreKey} from './tools.mjs?v=3.0.1';
 
 const $ = id => document.getElementById(id);
 const PREFIX = 'saman.prespec.web.v2.';
@@ -44,7 +44,8 @@ try {
   config = validateConfig(defaults,defaults); state = initialState();
   status(error instanceof UserError ? error.message : '브라우저 저장 기능을 사용할 수 없습니다. 일반 브라우저 창으로 다시 열어주세요.', 'error');
 }
-const activeRecords = () => state.events.map(e => ({ ...state.records[e.key], detectedAt:e.detected_at, read:!!e.read })).filter(r => r.id).reverse();
+const storedRecords = () => state.events.map(e => ({ ...state.records[e.key], detectedAt:e.detected_at, read:!!e.read })).filter(r => r.id).reverse();
+const activeRecords = () => {const records=storedRecords();return IS_BID?visibleBidRecords(records,config):records;};
 function shownRecords() { return activeRecords().filter(r => (filter === 'all' || !r.read) && (!query || [r.title,r.organization,r.number,r.announcer].some(v => String(v||'').toLocaleLowerCase().includes(query)))); }
 function render() {
   const all = activeRecords(), shown = shownRecords(), active = new Set(all.map(r => r.id));
@@ -76,10 +77,10 @@ function render() {
   $('record-rows').replaceChildren(fragment);
   $('empty-state').hidden = !!shown.length;
   if(!shown.length){
-    const initial=state.initial_sync_pending, recoverable=!initial&&state.last_query_count>0;
-    $('empty-title').textContent = all.length ? '검색 결과가 없습니다' : initial ? '첫 조회를 준비해 주세요' : recoverable ? '조회된 기존 공고를 불러올 수 있습니다' : '조건에 맞는 공고가 없습니다';
-    $('empty-description').textContent = all.length ? '검색어 또는 읽음 필터를 변경해 주세요.' : initial ? 'API 키를 설정하고 재확인을 누르면 기존 공고부터 목록에 표시합니다.' : recoverable ? `최근 조회 결과는 ${state.last_query_count}건입니다. 기존 공고 불러오기를 누르면 현재 조회 결과를 목록에 추가합니다.\n이전에 삭제한 공고도 포함될 수 있으며, 신규 알림은 울리지 않습니다.` : '현재 검색 조건의 조회 결과가 없거나 보관기간이 지났습니다. 설정을 확인하거나 재확인을 눌러주세요.';
-    $('empty-action').hidden = !!all.length; $('empty-action').disabled=busy;
+    const initial=state.initial_sync_pending,conditionHidden=IS_BID&&!all.length&&storedRecords().length>0,recoverable=!initial&&!conditionHidden&&state.last_query_count>0;
+    $('empty-title').textContent = all.length ? '검색 결과가 없습니다' : conditionHidden ? '현재 검색 조건에 맞는 공고가 없습니다' : initial ? '첫 조회를 준비해 주세요' : recoverable ? '조회된 기존 공고를 불러올 수 있습니다' : '조건에 맞는 공고가 없습니다';
+    $('empty-description').textContent = all.length ? '검색어 또는 읽음 필터를 변경해 주세요.' : conditionHidden ? '보관 중인 공고가 포함·제외 검색어 또는 예산 조건에 따라 숨겨졌습니다. 설정에서 검색 조건을 변경하면 목록에 즉시 반영됩니다.' : initial ? 'API 키를 설정하고 재확인을 누르면 기존 공고부터 목록에 표시합니다.' : recoverable ? `최근 조회 결과는 ${state.last_query_count}건입니다. 기존 공고 불러오기를 누르면 현재 조회 결과를 목록에 추가합니다.\n이전에 삭제한 공고도 포함될 수 있으며, 신규 알림은 울리지 않습니다.` : '현재 검색 조건의 조회 결과가 없거나 보관기간이 지났습니다. 설정을 확인하거나 재확인을 눌러주세요.';
+    $('empty-action').hidden = !!all.length||conditionHidden; $('empty-action').disabled=busy;
     $('empty-action').textContent = !apiKey ? 'API 키 설정' : recoverable ? '기존 공고 불러오기' : '재확인';
   }
   $('selection-count').textContent = selected.size ? `${selected.size}건 선택됨` : '선택한 항목 없음';
@@ -121,7 +122,7 @@ async function performCheck({ includeExisting = false } = {}) {
     const result=merge(latestState(),records,config.retention_weeks,new Date(),{includeExisting});
     commit(result.state);
     if(includeExisting){filter='all';query='';$('search-input').value='';document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter==='all';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});}
-    status(includeExisting?`기존 공고 불러오기 완료 · ${result.loaded}건을 목록에 추가 · 기존 공고는 읽음 처리` : result.baseline?`최초 조회 완료 · 기존 ${result.loaded}건을 목록에 표시 · 기존 공고는 읽음 처리, 이후 신규 공고부터 알림`:`조회 완료 · 이번 신규 ${result.added}건 · 보관 목록 ${state.events.length}건 · 조건에 맞는 조회 결과 ${records.length}건`);
+    status(includeExisting?`기존 공고 불러오기 완료 · ${result.loaded}건을 목록에 추가 · 기존 공고는 읽음 처리` : result.baseline?`최초 조회 완료 · 기존 ${result.loaded}건을 목록에 표시 · 기존 공고는 읽음 처리, 이후 신규 공고부터 알림`:`조회 완료 · 이번 신규 ${result.added}건 · 보관 목록 ${activeRecords().length}건 · 조건에 맞는 조회 결과 ${records.length}건`);
     if(result.added){toast(`새 ${TYPE} ${result.added}건이 등록되었습니다.`);beep();showNewNoticeAlarm(result.newKeys);}
   }catch(error){const message=error instanceof UserError?error.message:'조회 결과를 저장하지 못했습니다. 브라우저 저장 공간과 설정을 확인하세요.';try{mutate(next=>({...next,failures:(next.failures||0)+1,last_error:message}));}catch{}status(`${message}${error.code?' ('+error.code+')':''}`,'error');}
   finally{busy=false;render();}
@@ -157,7 +158,7 @@ $('settings-form').addEventListener('submit',event=>{
     const key=$('api-key').value.trim();
     localStorage.setItem(CONFIG,JSON.stringify(next));
     if($('remember-key').checked){localStorage.setItem(KEY,key);sessionStorage.removeItem(KEY);}else{sessionStorage.setItem(KEY,key);localStorage.removeItem(KEY);}
-    config=next;apiKey=key;commit(prune(latestState(),config.retention_weeks));render();$('api-key').value='';$('settings-dialog').close();status('설정 저장 완료 · 재확인을 누르면 즉시 조회합니다.');lastAttempt=0;
+    config=next;apiKey=key;commit(prune(latestState(),config.retention_weeks));render();$('api-key').value='';$('settings-dialog').close();status(IS_BID?'설정 저장 완료 · 검색 조건을 기존 목록에도 반영했습니다. 재확인을 누르면 새 공고를 조회합니다.':'설정 저장 완료 · 재확인을 누르면 즉시 조회합니다.');lastAttempt=0;
     try{audio ||= new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{});}catch{}
   }catch(error){$('settings-error').textContent=error instanceof UserError?error.message:'설정을 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.';}
 });
@@ -167,7 +168,7 @@ $('pause-button')?.addEventListener('click',()=>{try{const next={...config,auto_
 $('new-notice-close').addEventListener('click',()=>$('new-notice-dialog').close());
 $('new-notice-dialog').addEventListener('close',()=>pendingNoticeIds.clear());
 $('new-notice-view').addEventListener('click',()=>{filter='unread';query='';$('search-input').value='';document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter==='unread';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});$('new-notice-dialog').close();render();$('list-title').scrollIntoView({block:'start'});});
-$('read-selected').addEventListener('click',()=>markRead([...selected]));$('read-all').addEventListener('click',()=>markRead(state.events.map(e=>e.key)));
+$('read-selected').addEventListener('click',()=>markRead([...selected]));$('read-all').addEventListener('click',()=>markRead(activeRecords().map(r=>r.id)));
 $('delete-button').addEventListener('click',()=>{if(!selected.size)return;try{const count=selected.size;mutate(next=>removeSelected(next,selected));selected.clear();render();toast(`${count}건을 목록에서 삭제했습니다.`);}catch(e){toast(e.message);}});
 $('select-all').addEventListener('change',()=>{const checked=$('select-all').checked;for(const r of shownRecords())checked?selected.add(r.id):selected.delete(r.id);render();});
 $('search-input').addEventListener('input',event=>{query=event.target.value.trim().toLocaleLowerCase();render();});

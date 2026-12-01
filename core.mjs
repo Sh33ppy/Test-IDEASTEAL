@@ -1,6 +1,6 @@
 export const API_URL = 'https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc';
 export const DEFAULT_BRAND = '(주)삼안 국토개발본부';
-export const VERSION = '3.0.0';
+export const VERSION = '3.0.1';
 export class UserError extends Error { constructor(message, code = '') { super(message); this.code = code; } }
 export const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
 const pick = (item, ...keys) => clean(keys.map(k => item[k]).find(v => v !== undefined && v !== null && v !== ''));
@@ -43,9 +43,10 @@ export function normalize(item) {
     deadline: parseDate(pick(item, 'opninRgstClseDt', 'opninRgstClseDttm', 'opninRgstEndDt', 'opninRgstClseDate', 'opinionRgstClseDt', 'opinionRegistClseDt', '의견등록 마감일시')) };
 }
 export function matches(r, c) {
+  const compactTitle=String(r.title||'').replace(/\s+/g,'');
   return !!r.title && (r.budget === null || r.budget >= c.min_budget_amount)
     && (!c.search_keywords.length || c.search_keywords.some(k => r.title.includes(k)))
-    && !c.exclude_keywords.some(k => r.title.includes(k))
+    && !c.exclude_keywords.some(k => compactTitle.includes(k.replace(/\s+/g,'')))
     && (!c.business_categories.length || c.business_categories.some(k => r.category.includes(k)));
 }
 export const initialState = () => ({ version: 2, records: {}, events: [], known_keys: [], initial_sync_pending: true, last_success_at: null, last_query_count: 0, failures: 0, last_error: '' });

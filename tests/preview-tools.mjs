@@ -23,7 +23,9 @@ window.fetch=async(resource,options)=>{
   const bids=url.pathname.includes('BidPublicInfo');
   const a=bids?{bidNtceNo:'QA-BID-100',bidNtceOrd:'000',bidNtceNm:'공원 입찰 설계 (시험 자료)',bidNtceDt:'2026-12-01 06:15:00',bidClseDt:'2026-12-10 18:00:00',asignBdgtAmt:70000000}:{bfSpecRgstNo:'QA-SPEC-100',prdctClsfcNoNm:'공원 사전규격 (시험 자료)',rgstDt:'2026-12-01 06:15:00',opninRgstClseDt:'2026-12-08 18:00:00',asignBdgtAmt:70000000};
   const b=bids?{...a,bidNtceNo:'QA-BID-101',bidNtceNm:'공원 새 입찰 (시험 자료)'}:{...a,bfSpecRgstNo:'QA-SPEC-101',prdctClsfcNoNm:'공원 새 사전규격 (시험 자료)'};
-  const items=calls===1?[a]:[a,b];document.documentElement.dataset.qaApiCalls=String(calls);
+  if(bids)b.bidNtceDt='2026-12-01 10:15:00';
+  const baseline=bids?[a,{...a,bidNtceNo:'QA-BID-102',bidNtceNm:'공원 환경영향평가 용역 (시험 자료)',bidNtceDt:'2026-12-01 07:15:00'},{...a,bidNtceNo:'QA-BID-103',bidNtceNm:'공원 환경 영향 검토 (시험 자료)',bidNtceDt:'2026-12-01 08:15:00'},{...a,bidNtceNo:'QA-BID-104',bidNtceNm:'공원 조성 설계 (시험 자료)',bidNtceDt:'2026-12-01 09:15:00'}]:[a];
+  const items=calls===1?baseline:[...baseline,b];document.documentElement.dataset.qaApiCalls=String(calls);
   return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}),{status:200});
  }
  if(url.origin==='https://www.g2b.go.kr'){
@@ -34,7 +36,7 @@ window.fetch=async(resource,options)=>{
  }
  return actualFetch(resource,options);
 };
-await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=3.0.0');
+await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=3.0.1');
 `;}
 http.createServer(async(req,res)=>{
  try{
@@ -42,7 +44,7 @@ http.createServer(async(req,res)=>{
   if(name.startsWith('__qa/')){const tool=name.slice(5).replace('.mjs','');if(!['prespec','bids','contracts'].includes(tool))throw new Error();res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(setup(tool));return;}
   if(!allowed.has(name)){res.writeHead(404);res.end('Not found');return;}
   let contents=await readFile(resolve(root,name));
-  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=3.0.0"`,`src="/__qa/${tool}.mjs"`);}
+  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=3.0.1"`,`src="/__qa/${tool}.mjs"`);}
   res.setHeader('Content-Type',types[extname(name)]);res.end(contents);
  }catch{res.writeHead(500);res.end('QA preview failed');}
 }).listen(4176,'127.0.0.1',()=>console.log('Local QA: http://127.0.0.1:4176 (synthetic program data)'));

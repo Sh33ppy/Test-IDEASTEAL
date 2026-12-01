@@ -1,4 +1,4 @@
-import {UserError,clean,parseDate,matches,kstDay,offsetDay,parseResponse} from './core.mjs?v=3.0.0';
+import {UserError,clean,parseDate,matches,kstDay,offsetDay,parseResponse} from './core.mjs?v=3.0.1';
 export const BID_API_URL='https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02';
 export const BID_GUIDE='https://www.data.go.kr/data/15129394/openapi.do';
 const pick=(item,...keys)=>clean(keys.map(k=>item[k]).find(v=>v!==undefined&&v!==null&&v!==''));
@@ -14,6 +14,16 @@ export function normalizeBid(item){
     category:/기술/.test(category)?'기술용역':/일반/.test(category)?'일반용역':/설계|감리|엔지니어링|건설사업관리/.test(title)?'기술용역':'일반용역',
     budget:amount&&Number.isFinite(Number(amount))?Math.floor(Number(amount)):null,date:parseDate(pick(item,'bidNtceDt','rgstDt','date')),deadline:parseDate(pick(item,'bidClseDt','deadline')),link:pick(item,'bidNtceDtlUrl','bidNtceUrl','link')};
   record.link=bidDetailUrl(record);return record;
+}
+export function visibleBidRecords(records,config){
+  const timestamp=value=>{const time=Date.parse(value);return Number.isFinite(time)?time:-Infinity;};
+  return records.filter(record=>matches(record,config)).sort((a,b)=>{
+    const left=timestamp(a.date),right=timestamp(b.date);
+    if(left!==right)return right-left;
+    return String(b.number||'').localeCompare(String(a.number||''),'en',{numeric:true})
+      ||String(b.order||'').localeCompare(String(a.order||''),'en',{numeric:true})
+      ||String(b.id||'').localeCompare(String(a.id||''),'en',{numeric:true});
+  });
 }
 export async function fetchBidRecords(config,key,state,{fetchImpl=fetch,now=new Date(),progress=()=>{},signal}={}){
   if(!key.trim())throw new UserError('설정에서 공공데이터포털 API 인증키를 입력하세요.','KEY_MISSING');

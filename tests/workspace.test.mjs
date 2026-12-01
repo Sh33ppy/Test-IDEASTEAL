@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {normalizeBid,fetchBidRecords,bidDetailUrl} from '../bids.mjs';
+import {normalizeBid,fetchBidRecords,bidDetailUrl,visibleBidRecords} from '../bids.mjs';
 import {initialState,merge,validateConfig} from '../core.mjs';
 import {alertStoreKey,TOOLS} from '../tools.mjs';
 import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths} from '../contracts-core.mjs';
@@ -28,6 +28,33 @@ test('bid requests use the current official API and split a missed period into s
 });
 test('bid API permission errors identify the bid service without exposing the key',async()=>{
   await assert.rejects(fetchBidRecords(config,'private-not-output',initialState(),{now,fetchImpl:async()=>new Response(JSON.stringify({OpenAPI_ServiceResponse:{cmmMsgHeader:{returnReasonCode:'30',returnAuthMsg:'private-not-output'}}}),{status:403})}),error=>error.message.includes('입찰공고정보서비스')&&!error.message.includes('private-not-output'));
+});
+test('changed bid exclusions immediately hide saved records without changing their stored read state or retention',()=>{
+  const records=[
+    {...normalizeBid({bidNtceNo:'B1',bidNtceNm:'공원 환경영향평가 용역',asignBdgtAmt:70000000}),read:false,detectedAt:'2026-11-30T01:00:00Z'},
+    {...normalizeBid({bidNtceNo:'B2',bidNtceNm:'공원 환경 영향 검토 용역',asignBdgtAmt:70000000}),read:true,detectedAt:'2026-11-30T02:00:00Z'},
+    {...normalizeBid({bidNtceNo:'B3',bidNtceNm:'공원 조성 설계 용역',asignBdgtAmt:70000000}),read:false,detectedAt:'2026-11-30T03:00:00Z'}
+  ];
+  const before=structuredClone(records),changed={...config,exclude_keywords:['환경영향']};
+  assert.deepEqual(visibleBidRecords(records,changed).map(r=>r.number),['B3']);
+  assert.deepEqual(records,before);
+  assert.equal(visibleBidRecords(records,{...changed,exclude_keywords:[]}).length,3);
+  assert.equal(visibleBidRecords(records,{...changed,exclude_keywords:['공원']}).length,0);
+});
+test('bid lists use descending announcement time rather than discovery or response order and put undated records last',()=>{
+  const row=(number,date,detectedAt)=>({...normalizeBid({bidNtceNo:number,bidNtceNm:'공원 설계',bidNtceDt:date,asignBdgtAmt:70000000}),detectedAt});
+  const records=[row('B2','2026-12-01 10:00:00','2026-12-01T00:00:00Z'),row('B1','2026-11-30 18:00:00','2026-12-02T00:00:00Z'),row('B3','2026-12-01 10:00:00','2026-11-30T00:00:00Z'),row('B9','','2026-12-03T00:00:00Z')];
+  const before=records.map(r=>r.number);
+  assert.deepEqual(visibleBidRecords(records,config).map(r=>r.number),['B3','B2','B1','B9']);
+  assert.deepEqual(records.map(r=>r.number),before);
+});
+test('incoming bid records also exclude environmental-impact titles with or without spacing',async()=>{
+  const rows=await fetchBidRecords({...config,exclude_keywords:['환경영향']},'synthetic-key',initialState(),{now,fetchImpl:async()=>new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[
+    {bidNtceNo:'B1',bidNtceNm:'공원 환경영향평가 용역',asignBdgtAmt:70000000},
+    {bidNtceNo:'B2',bidNtceNm:'공원 환경 영향 검토 용역',asignBdgtAmt:70000000},
+    {bidNtceNo:'B3',bidNtceNm:'공원 조성 설계 용역',asignBdgtAmt:70000000}
+  ],totalCount:3}}}))});
+  assert.deepEqual(rows.map(r=>r.number),['B3']);
 });
 test('the manual bid screen contains closing time but no automatic-query controls',async()=>{
   const html=await readFile(new URL('../bids.html',import.meta.url),'utf8');
