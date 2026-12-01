@@ -1,0 +1,56 @@
+import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=3.0.0';
+import {REGIONS,KINDS,LOFIN_URL,fetchContracts,filterContracts,companySummary,subtractMonths} from './contracts-core.mjs?v=3.0.0';
+import {makeXlsx} from './xlsx.mjs?v=3.0.0';
+const $=id=>document.getElementById(id),PREFIX='saman.prespec.web.v2.',STORE='saman.contract.web.v1.cache';
+const money=new Intl.NumberFormat('ko-KR'),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+let rows=[],shown=[],ranked=[],selection='',filters={},sort={field:'date',direction:-1},controller=null,toastTimer;
+for(const value of REGIONS)$('contract-region').append(new Option(value,value));
+for(const value of Object.keys(KINDS))$('contract-kind').append(new Option(value,value));$('contract-kind').value='용역';
+for(let years=1;years<=10;years++)$('contract-preset').append(new Option(`${years}년전`,String(years)));
+$('contract-end').value=kstDay();$('contract-start').value=subtractMonths(kstDay(),6);
+function status(message,error=false){$('contract-status').textContent=message;$('contract-status').classList.toggle('error',error);}
+function toast(message){clearTimeout(toastTimer);$('contract-toast').textContent=message;$('contract-toast').hidden=false;toastTimer=setTimeout(()=>$('contract-toast').hidden=true,5000);}
+function query(){return {keyword:$('contract-keyword').value,exclude:$('contract-exclude').value,region:$('contract-region').value,kind:$('contract-kind').value,start:$('contract-start').value,end:$('contract-end').value};}
+function saveCache(){try{localStorage.setItem(STORE,JSON.stringify({rows,query:query(),filters,sort}));}catch{toast('브라우저 저장 공간이 부족합니다. 현재 결과는 화면에서 계속 확인할 수 있습니다.');}}
+try{const cached=JSON.parse(localStorage.getItem(STORE)||'null');if(cached&&Array.isArray(cached.rows)){rows=cached.rows.filter(r=>r&&typeof r.title==='string'&&typeof r.link==='string');const q=cached.query||{};for(const [id,key]of [['contract-keyword','keyword'],['contract-exclude','exclude'],['contract-region','region'],['contract-kind','kind'],['contract-start','start'],['contract-end','end']])if(typeof q[key]==='string')$(id).value=q[key];filters=cached.filters||{};sort=cached.sort||sort;$('contract-preset').value='manual';}}catch{status('이전 검색 자료를 읽지 못했습니다. 새로 검색해 주세요.',true);}
+for(const input of document.querySelectorAll('[data-contract-filter]'))input.value=filters[input.dataset.contractFilter]||'';
+function openContract(row){try{const url=new URL(row.link);if(url.protocol!=='https:'||url.hostname!=='www.g2b.go.kr')throw new Error();window.open(url.href,'_blank','noopener,noreferrer');}catch{toast('계약 상세 주소를 확인할 수 없습니다.');}}
+function selectContract(id){
+  selection=shown.some(r=>r.id===id)?id:'';
+  for(const row of $('contract-rows').children)row.classList.toggle('selected',row.dataset.contractId===selection);
+  $('contract-selection').textContent=selection?'선택 계약: '+shown.find(r=>r.id===selection).title:'선택한 계약 없음';
+  $('contract-open-button').disabled=!selection;
+}
+function render(){
+  try{shown=filterContracts(rows,filters,$('contract-exclude').value);}catch(error){status(error.message,true);return;}
+  const direction=sort.direction===1?1:-1,field=['region','agency','title','date','amount','company','method'].includes(sort.field)?sort.field:'date';
+  shown.sort((a,b)=>direction*(field==='amount'?(a.amount??0)-(b.amount??0):String(a[field]||'').localeCompare(String(b[field]||''),'ko')));
+  const fragment=document.createDocumentFragment();
+  shown.forEach((r,index)=>{const tr=node('tr',r.id===selection?'selected':'');tr.tabIndex=0;tr.dataset.contractId=r.id;for(const [field,cls]of [['seq',''],['region',''],['kind',''],['agency',''],['title',''],['date',''],['amount','numeric'],['company',''],['method','']]){const value=field==='seq'?String(index+1):field==='amount'?(r.amount===null?'미제공':money.format(r.amount)+' 원'):r[field]||'—';tr.append(node('td',cls,value));}tr.addEventListener('click',()=>selectContract(r.id));tr.addEventListener('dblclick',()=>openContract(r));tr.addEventListener('keydown',event=>{if(event.key==='Enter')openContract(r);});fragment.append(tr);});
+  $('contract-rows').replaceChildren(fragment);$('contract-count').textContent=shown.length===rows.length?`${money.format(rows.length)}건`:`${money.format(shown.length)} / ${money.format(rows.length)}건`;
+  $('contract-empty').hidden=!!shown.length;$('contract-empty').textContent=rows.length?'현재 필터에 맞는 계약이 없습니다.':'검색한 계약 목록이 여기에 표시됩니다.';
+  if(!shown.some(r=>r.id===selection))selection='';
+  $('contract-selection').textContent=selection?'선택 계약: '+shown.find(r=>r.id===selection).title:'선택한 계약 없음';
+  $('contract-open-button').disabled=!selection;$('contract-export-button').disabled=!shown.length;
+  ranked=companySummary(shown);const companies=document.createDocumentFragment();
+  for(const r of ranked){const tr=node('tr');tr.tabIndex=0;tr.append(node('td','',r.rank),node('td','',r.company),node('td','numeric',money.format(r.total)),node('td','numeric',r.count));const choose=()=>{filters.company=r.company;document.querySelector('[data-contract-filter="company"]').value=r.company;render();saveCache();};tr.addEventListener('click',choose);tr.addEventListener('keydown',event=>{if(event.key==='Enter')choose();});companies.append(tr);}
+  $('company-rows').replaceChildren(companies);$('company-export-button').disabled=!ranked.length;
+}
+function busy(value){$('contract-search-button').disabled=value;$('contract-source').disabled=value;$('contract-cancel-button').hidden=!value;}
+$('contract-search-form').addEventListener('submit',async event=>{event.preventDefault();if(controller)return;controller=new AbortController();busy(true);status('나라장터 계약현황을 조회하고 있습니다.');try{const result=await fetchContracts(query(),{signal:controller.signal,progress:({page,pages})=>status(`나라장터 계약현황 조회 중 · ${page} / ${pages}페이지`)});rows=result.rows;selection='';render();saveCache();status(`검색 완료 · 조건에 맞는 계약 ${money.format(rows.length)}건${result.truncated?` · 전체 검색 결과 ${money.format(result.total)}건 중 ${money.format(result.fetched)}건을 확인했습니다. 기간·키워드를 좁히면 더 정확하게 조회할 수 있습니다.`:''}`);}catch(error){status(error instanceof UserError?error.message:'계약검색에 실패했습니다. 잠시 후 다시 검색하세요.',true);}finally{controller=null;busy(false);}});
+$('contract-cancel-button').addEventListener('click',()=>controller?.abort());
+$('contract-open-button').addEventListener('click',()=>{const row=shown.find(r=>r.id===selection);if(row)openContract(row);});
+$('contract-preset').addEventListener('change',()=>{const value=$('contract-preset').value;if(value==='manual')return;$('contract-start').value=subtractMonths($('contract-end').value||kstDay(),value==='6m'?6:Number(value)*12);});
+$('contract-start').addEventListener('input',()=>$('contract-preset').value='manual');
+for(const input of document.querySelectorAll('[data-contract-filter]'))input.addEventListener('input',()=>{filters[input.dataset.contractFilter]=input.value;render();saveCache();});
+$('contract-exclude').addEventListener('input',()=>{render();saveCache();});
+$('contract-reset-filters').addEventListener('click',()=>{filters={};for(const input of document.querySelectorAll('[data-contract-filter]'))input.value='';$('contract-exclude').value='';render();saveCache();});
+for(const button of document.querySelectorAll('[data-sort]'))button.addEventListener('click',()=>{sort={field:button.dataset.sort,direction:sort.field===button.dataset.sort?-sort.direction:1};render();saveCache();});
+function download(rows,name){const url=URL.createObjectURL(new Blob([makeXlsx(rows)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),link=node('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+$('contract-export-button').addEventListener('click',()=>download([['순번','지역','구분','발주기관/지자체','계약명/내용','계약일자','계약금액(원)','업체명','계약방법','상세주소'],...shown.map((r,i)=>[i+1,r.region,r.kind,r.agency,r.title,r.date,r.amount??'',r.company,r.method,r.link])],`계약검색_목록_${kstDay()}.xlsx`));
+$('company-export-button').addEventListener('click',()=>download([['순위','업체명','합계금액(원)','계약 건수'],...ranked.map(r=>[r.rank,r.company,r.total,r.count])],`계약검색_상위20개사_${kstDay()}.xlsx`));
+$('contract-source').addEventListener('change',()=>{const lofin=$('contract-source').value==='lofin';$('contract-search-form').hidden=lofin;$('contract-data-view').hidden=lofin;$('lofin-view').hidden=!lofin;if(lofin&&!$('lofin-frame').src)$('lofin-frame').src=LOFIN_URL;status(lofin?'지방재정365 공식 화면에서 검색 조건을 입력해 조회하세요.':'검색 조건을 입력하고 계약현황 검색을 누르세요.');});
+$('contract-info-button').addEventListener('click',()=>$('contract-info').showModal());$('contract-info-close').addEventListener('click',()=>$('contract-info').close());
+async function brand(){let label=DEFAULT_BRAND;try{const value=JSON.parse(localStorage.getItem(PREFIX+'brand')||'null');if(value&&typeof value.label==='string'&&value.label.length<=80){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(PREFIX+'brand:'+value.label));if([...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,'0')).join('')===value.checksum)label=value.label;}}catch{}$('contract-brand').textContent=label;}
+window.addEventListener('storage',event=>{if(event.key===PREFIX+'brand')brand();});
+await brand();render();

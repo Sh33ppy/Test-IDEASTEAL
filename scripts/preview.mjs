@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const allowed=new Set(['index.html','styles.css','app.mjs','core.mjs','xlsx.mjs','assets/saman.ico','assets/defaults.json']);
+const allowed=new Set(['index.html','prespec.html','bids.html','contracts.html','styles.css','workspace.css','app.mjs','core.mjs','xlsx.mjs','tools.mjs','shell.mjs','bids.mjs','contracts-core.mjs','contracts.mjs','assets/saman.ico','assets/defaults.json']);
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.ico':'image/x-icon'};
 const server=http.createServer(async(req,res)=>{
   try{

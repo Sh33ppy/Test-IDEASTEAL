@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {normalizeBid,fetchBidRecords,bidDetailUrl} from '../bids.mjs';
+import {initialState,merge,validateConfig} from '../core.mjs';
+import {alertStoreKey,TOOLS} from '../tools.mjs';
+import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths} from '../contracts-core.mjs';
+const defaults=JSON.parse(await readFile(new URL('../assets/defaults.json',import.meta.url),'utf8')),config=validateConfig(defaults,defaults);
+const now=new Date('2026-12-01T05:00:00Z');
+test('three tools have separate entry screens and bid/prespec histories do not collide',()=>{
+  assert.deepEqual(TOOLS.map(t=>t.id),['prespec','bids','contracts']);
+  assert.notEqual(alertStoreKey('bids'),alertStoreKey('prespec'));
+  assert.equal(alertStoreKey('prespec'),'saman.prespec.web.v2.state');
+});
+test('bid normalization uses bid announcement and closing times and keeps announcement order',()=>{
+  const r=normalizeBid({bidNtceNo:'R26BK123',bidNtceOrd:'001',bidNtceNm:'공원 설계 용역',bidNtceDt:'2026-12-01 09:00:00',bidClseDt:'2026-12-15 10:00:00',opninRgstClseDt:'2026-12-02 11:00:00',asignBdgtAmt:'70,000,000'});
+  assert.equal(r.id,'bid:R26BK123:001');assert.equal(r.deadline,'2026-12-15T10:00:00+09:00');assert.equal(r.date,'2026-12-01T09:00:00+09:00');assert.equal(r.budget,70000000);
+  assert.notEqual(r.id,normalizeBid({...r,order:'002'}).id);
+});
+test('unsafe bid detail URLs are replaced by a known official link',()=>{
+  for(const link of ['javascript:alert(1)','https://evil.example/?key=x','https://user:pass@www.g2b.go.kr/'])assert.equal(new URL(bidDetailUrl({number:'abc',order:'001',link})).hostname,'www.g2b.go.kr');
+  assert.equal(bidDetailUrl({link:'http://www.g2b.go.kr/link/test'}),'https://www.g2b.go.kr/link/test');
+});
+test('bid requests use the current official API and split a missed period into seven-day chunks',async()=>{
+  const calls=[];const rows=await fetchBidRecords(config,'synthetic+key=',{...initialState(),last_success_at:'2026-11-15T00:00:00Z'},{now,fetchImpl:async(url,options)=>{calls.push(new URL(url));assert.equal(options.credentials,'omit');return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[{bidNtceNo:'B1',bidNtceOrd:'000',bidNtceNm:'공원 설계',asignBdgtAmt:70000000}],totalCount:1}}}));}});
+  assert.ok(calls.length>=3);assert.equal(rows.length,1);
+  for(const url of calls){assert.equal(url.pathname,'/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02');assert.equal(url.searchParams.get('serviceKey'),'synthetic+key=');const start=url.searchParams.get('inqryBgnDt'),end=url.searchParams.get('inqryEndDt'),day=v=>Date.parse(v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8));assert.ok((day(end)-day(start))/86400000<=6);}
+});
+test('bid API permission errors identify the bid service without exposing the key',async()=>{
+  await assert.rejects(fetchBidRecords(config,'private-not-output',initialState(),{now,fetchImpl:async()=>new Response(JSON.stringify({OpenAPI_ServiceResponse:{cmmMsgHeader:{returnReasonCode:'30',returnAuthMsg:'private-not-output'}}}),{status:403})}),error=>error.message.includes('입찰공고정보서비스')&&!error.message.includes('private-not-output'));
+});
+test('the manual bid screen contains closing time but no automatic-query controls',async()=>{
+  const html=await readFile(new URL('../bids.html',import.meta.url),'utf8');
+  assert.ok(html.includes('입찰 마감일시'));assert.ok(!html.includes('의견 마감일시'));
+  for(const id of ['pause-button','interval','start-hour','end-hour','weekdays','hours-only','auto-status'])assert.ok(!html.includes(`id="${id}"`),id);
+});
+const item=(number,company,amount,date='20261201')=>({bizNo:number,bizOrd:'00',bizNm:'공원 조성 설계',pbancInstUntyGrpNm:'충청북도 청주시',dmstUntyGrpNm:'충청북도 청주시',prcmBsneAreaNm:'기술용역',prcmBsneAreaCd:'조070003',ctrtSrchItm01:date,ctrtSrchItm14:company,ctrtAmt:amount,bidCtrtMthdNm:'일반경쟁'});
+test('contract fields and detailed links match the existing desktop search',()=>{
+  const r=normalizeContract(item('R26TA1','주식회사 삼안','70,000,000'));
+  assert.equal(r.agency,'충청북도 청주시');assert.equal(r.region,'충북');assert.equal(r.date,'2026-12-01');assert.equal(r.amount,70000000);
+  const url=new URL(contractDetailUrl(item('R26TA1','삼안',1)));assert.equal(url.searchParams.get('ctrtNo'),'R26TA1');assert.equal(url.searchParams.get('ctrtChgOrd'),'00');assert.equal(url.hostname,'www.g2b.go.kr');
+  assert.equal(regionMatches(r,'충북'),true);assert.equal(regionMatches(r,'전남'),false);
+});
+test('contract filters apply exclusions and million-won thresholds before company rankings',()=>{
+  const rows=[normalizeContract(item('1','(주)삼안',60000000)),normalizeContract(item('2','주식회사 삼안',40000000)),normalizeContract({...item('3','다른업체',80000000),bizNm:'공원 감리'})];
+  const filtered=filterContracts(rows,{amount:'50'},'감리');assert.deepEqual(filtered.map(r=>r.number),['1']);
+  const ranked=companySummary(rows);assert.equal(ranked[0].company,'삼안');assert.equal(ranked[0].total,100000000);assert.equal(ranked[0].count,2);
+  assert.throws(()=>filterContracts(rows,{amount:'wrong'}));
+});
+test('contract fetch is keyless, paginates, and enforces the actual contract date range',async()=>{
+  let calls=0;const result=await fetchContracts({keyword:'공원',region:'충북',kind:'용역',start:'2026-12-01',end:'2026-12-01'},{fetchImpl:async(url,options)=>{calls++;assert.equal(options.method,'POST');assert.equal(options.credentials,'omit');const body=JSON.parse(options.body);assert.equal(body.dlSrchParamM.bizNm,'공원');assert.ok(!options.body.includes('serviceKey'));return new Response(JSON.stringify({ErrorCode:0,dlSetParamM:{totalSize:101},dlTotalSrchL:calls===1?[item('1','삼안',70000000),item('old','업체',80000000,'20251101')]:[item('2','업체',80000000)]}));}});
+  assert.equal(calls,2);assert.deepEqual(result.rows.map(r=>r.number),['1','2']);
+});
+test('contract date presets clamp month-end and invalid query dates are rejected',()=>{
+  assert.equal(subtractMonths('2026-08-31',6),'2026-02-28');assert.equal(subtractMonths('2024-02-29',12),'2023-02-28');
+  for(const q of [{keyword:'',start:'2026-12-01',end:'2026-12-01'},{keyword:'공원',start:'2026-12-02',end:'2026-12-01'},{keyword:'공원',start:'2026-02-31',end:'2026-12-01'}])assert.throws(()=>validateContractQuery(q));
+});
+test('published HTML and module imports refer to files present in the source tree',async()=>{
+  const files=['index.html','prespec.html','bids.html','contracts.html','app.mjs','shell.mjs','bids.mjs','contracts.mjs','contracts-core.mjs'];
+  for(const file of files){const source=await readFile(new URL('../'+file,import.meta.url),'utf8');for(const match of source.matchAll(/(?:src|href)="\.\/([^"?#]+)|from '\.\/([^'?#]+)/g)){const target=match[1]||match[2];await assert.doesNotReject(readFile(new URL('../'+target,import.meta.url)),file+' -> '+target);}}
+});

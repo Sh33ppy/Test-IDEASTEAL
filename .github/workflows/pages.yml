@@ -1,4 +1,4 @@
-name: Publish prespec web
+name: Publish SamAn workspace
 on:
   push:
     branches: [main]

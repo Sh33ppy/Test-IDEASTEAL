@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const out = resolve(root, 'dist');
 await mkdir(join(out,'assets'), { recursive:true });
-const allowed = ['index.html','styles.css','app.mjs','core.mjs','xlsx.mjs','assets/saman.ico','assets/defaults.json','.nojekyll'];
+const allowed = ['index.html','prespec.html','bids.html','contracts.html','styles.css','workspace.css','app.mjs','core.mjs','xlsx.mjs','tools.mjs','shell.mjs','bids.mjs','contracts-core.mjs','contracts.mjs','assets/saman.ico','assets/defaults.json','.nojekyll'];
 for(const name of allowed) await copyFile(join(root,name),join(out,name));
 async function verify(dir,prefix=''){
   for(const item of await readdir(dir,{withFileTypes:true})){
@@ -14,4 +14,4 @@ async function verify(dir,prefix=''){
   }
 }
 await verify(out);
-console.log('Static site ready: dist/ (8 public files)');
+console.log(`Static site ready: dist/ (${allowed.length} public files)`);
