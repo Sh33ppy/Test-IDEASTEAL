@@ -1,6 +1,6 @@
-import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=3.1.0';
-import {REGIONS,KINDS,LOFIN_URL,fetchContracts,filterContracts,companySummary,subtractMonths} from './contracts-core.mjs?v=3.1.0';
-import {makeXlsx} from './xlsx.mjs?v=3.1.0';
+import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=3.1.1';
+import {REGIONS,KINDS,LOFIN_URL,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=3.1.1';
+import {makeXlsx} from './xlsx.mjs?v=3.1.1';
 const $=id=>document.getElementById(id),PREFIX='saman.prespec.web.v2.',STORE='saman.contract.web.v1.cache';
 const money=new Intl.NumberFormat('ko-KR'),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 let rows=[],shown=[],ranked=[],selection='',filters={},sort={field:'date',direction:-1},controller=null,toastTimer;
@@ -12,7 +12,7 @@ function status(message,error=false){$('contract-status').textContent=message;$(
 function toast(message){clearTimeout(toastTimer);$('contract-toast').textContent=message;$('contract-toast').hidden=false;toastTimer=setTimeout(()=>$('contract-toast').hidden=true,5000);}
 function query(){return {keyword:$('contract-keyword').value,exclude:$('contract-exclude').value,region:$('contract-region').value,kind:$('contract-kind').value,start:$('contract-start').value,end:$('contract-end').value};}
 function saveCache(){try{localStorage.setItem(STORE,JSON.stringify({rows,query:query(),filters,sort}));}catch{toast('브라우저 저장 공간이 부족합니다. 현재 결과는 화면에서 계속 확인할 수 있습니다.');}}
-try{const cached=JSON.parse(localStorage.getItem(STORE)||'null');if(cached&&Array.isArray(cached.rows)){rows=cached.rows.filter(r=>r&&typeof r.title==='string'&&typeof r.link==='string');const q=cached.query||{};for(const [id,key]of [['contract-keyword','keyword'],['contract-exclude','exclude'],['contract-region','region'],['contract-kind','kind'],['contract-start','start'],['contract-end','end']])if(typeof q[key]==='string')$(id).value=q[key];filters=cached.filters||{};sort=cached.sort||sort;$('contract-preset').value='manual';}}catch{status('이전 검색 자료를 읽지 못했습니다. 새로 검색해 주세요.',true);}
+try{const cached=JSON.parse(localStorage.getItem(STORE)||'null');if(cached&&Array.isArray(cached.rows)){rows=restoreContractRows(cached.rows);const q=cached.query||{};for(const [id,key]of [['contract-keyword','keyword'],['contract-exclude','exclude'],['contract-region','region'],['contract-kind','kind'],['contract-start','start'],['contract-end','end']])if(typeof q[key]==='string')$(id).value=q[key];filters=Object.fromEntries(Object.entries(cached.filters||{}).map(([key,value])=>[key,contractText(value)]));sort=cached.sort||sort;$('contract-preset').value='manual';}}catch{status('이전 검색 자료를 읽지 못했습니다. 새로 검색해 주세요.',true);}
 for(const input of document.querySelectorAll('[data-contract-filter]'))input.value=filters[input.dataset.contractFilter]||'';
 function openContract(row){try{const url=new URL(row.link);if(url.protocol!=='https:'||url.hostname!=='www.g2b.go.kr')throw new Error();window.open(url.href,'_blank','noopener,noreferrer');}catch{toast('계약 상세 주소를 확인할 수 없습니다.');}}
 function selectContract(id){

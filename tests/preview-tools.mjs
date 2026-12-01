@@ -16,6 +16,12 @@ if(!sessionStorage.getItem('saman.workspace.qa-ready')){
  for(const store of [prefix+'state','saman.bid.web.v1.state'])localStorage.removeItem(store);localStorage.removeItem('saman.contract.web.v1.cache');
 }
 const actualFetch=window.fetch.bind(window);let calls=0;
+const contractFixtures=Array.from({length:30},(_,i)=>({bizNo:'QA-C'+i,bizOrd:'00',bizNm:i%2?'2027 서울국제&lt;b&gt;정원&lt;/b&gt;박람회 행사대행 및 기본계획 수립 용역&#40;장기계속, 1차&#41;':'&#x27;&lt;b&gt;정원&lt;/b&gt;의 삶, 남해&#x27; 종합계획 수립 및 실시설계 용역',pbancInstUntyGrpNm:'서울특별시 공원여가사업소',dmstUntyGrpNm:'서울특별시 공원여가사업소',prcmBsneAreaNm:'기술용역',ctrtSrchItm01:'20261201',ctrtSrchItm14:i%2?'주식회사 한국종합기술':'&#40;주&#41;삼안',ctrtAmt:i===0?1586318000:370500000-i*1000000,bidCtrtMthdNm:'제한경쟁'}));
+if(${JSON.stringify(tool)}==='contracts'&&!sessionStorage.getItem('saman.contract.qa-legacy-seeded')){
+ const rows=contractFixtures.map(r=>({id:r.bizNo+'-00',number:r.bizNo,kind:r.prcmBsneAreaNm,agency:r.pbancInstUntyGrpNm,title:r.bizNm,date:'2026-12-01',amount:r.ctrtAmt,company:r.ctrtSrchItm14,method:r.bidCtrtMthdNm,region:'서울',link:'https://www.g2b.go.kr/link/FIUA027_01/?ctrtNo='+r.bizNo}));
+ localStorage.setItem('saman.contract.web.v1.cache',JSON.stringify({rows,query:{keyword:'정원',exclude:'',region:'전국',kind:'용역',start:'2026-06-01',end:'2026-12-01'},filters:{amount:'50'},sort:{field:'date',direction:-1}}));
+ sessionStorage.setItem('saman.contract.qa-legacy-seeded','1');
+}
 window.fetch=async(resource,options)=>{
  const url=new URL(String(resource),location.href);
  if(url.origin==='https://apis.data.go.kr'){
@@ -29,14 +35,12 @@ window.fetch=async(resource,options)=>{
   return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}),{status:200});
  }
  if(url.origin==='https://www.g2b.go.kr'){
-  const date=new Date(Date.now()+9*3600000).toISOString().slice(0,10).replaceAll('-','');
-  const row=(no,company,amount)=>({bizNo:no,bizOrd:'00',bizNm:'공원 계약 '+no+' (시험 자료)',pbancInstUntyGrpNm:'충청북도 청주시',dmstUntyGrpNm:'충청북도 청주시',prcmBsneAreaNm:'기술용역',ctrtSrchItm01:date,ctrtSrchItm14:company,ctrtAmt:amount,bidCtrtMthdNm:'일반경쟁'});
-  const rows=[row('QA-C1','(주)삼안',70000000),row('QA-C2','주식회사 삼안',40000000),row('QA-C3','테스트업체',80000000)];
+  const rows=contractFixtures;
   return new Response(JSON.stringify({ErrorCode:0,dlSetParamM:{totalSize:rows.length},dlTotalSrchL:rows}));
  }
  return actualFetch(resource,options);
 };
-await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=3.1.0');
+await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=3.1.1');
 `;}
 http.createServer(async(req,res)=>{
  try{
@@ -44,7 +48,7 @@ http.createServer(async(req,res)=>{
   if(name.startsWith('__qa/')){const tool=name.slice(5).replace('.mjs','');if(!['prespec','bids','contracts'].includes(tool))throw new Error();res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(setup(tool));return;}
   if(!allowed.has(name)){res.writeHead(404);res.end('Not found');return;}
   let contents=await readFile(resolve(root,name));
-  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=3.1.0"`,`src="/__qa/${tool}.mjs"`);}
+  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=3.1.1"`,`src="/__qa/${tool}.mjs"`);}
   res.setHeader('Content-Type',types[extname(name)]);res.end(contents);
  }catch{res.writeHead(500);res.end('QA preview failed');}
 }).listen(4176,'127.0.0.1',()=>console.log('Local QA: http://127.0.0.1:4176 (synthetic program data)'));

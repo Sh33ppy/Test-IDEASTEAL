@@ -1,10 +1,31 @@
-import {UserError,clean,parseDate} from './core.mjs?v=3.1.0';
+import {UserError,clean,parseDate} from './core.mjs?v=3.1.1';
 export const CONTRACT_SEARCH_URL='https://www.g2b.go.kr/fi/fiu/fiua/UntySrch/srchCtrtSttus.do';
 export const LOFIN_URL='https://www.lofin365.go.kr/portal/LF3120302.do';
 export const REGIONS=['전국','서울','부산','대구','인천','광주','대전','울산','세종','경기','강원','충북','충남','전북','전남','경북','경남','제주'];
 const ALIASES={경기:['경기','경기도'],강원:['강원'],충북:['충북','충청북도'],충남:['충남','충청남도'],전북:['전북','전라북도'],전남:['전남','전라남도'],경북:['경북','경상북도'],경남:['경남','경상남도']};
 export const KINDS={'전체':'','공사':'조070004','용역':'조070002 조070003','물품':'조070001','외자':''};
-const plain=value=>clean(String(value??'').replace(/<[^>]*>/g,'').replace(/&(?:amp|lt|gt|quot|apos|nbsp);/g,v=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'",'&nbsp;':' '}[v])));
+export function contractText(value){
+  let text=String(value??'');
+  const named={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
+  for(let pass=0;pass<6;pass++){
+    const decoded=text.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,(entity,code)=>{
+      if(code[0]!=='#')return named[code.toLowerCase()];
+      const point=code[1].toLowerCase()==='x'?parseInt(code.slice(2),16):Number(code.slice(1));
+      return point>0&&point<=0x10ffff&&!(point>=0xd800&&point<=0xdfff)?String.fromCodePoint(point):'\ufffd';
+    });
+    if(decoded===text)break;
+    text=decoded;
+  }
+  return clean(text.replace(/<!--[\s\S]*?-->|<\/?[a-z][^>]*>/gi,''));
+}
+const plain=contractText;
+export function restoreContractRows(rows){
+  return rows.filter(row=>row&&typeof row.title==='string'&&typeof row.link==='string').map(row=>{
+    const restored={...row};
+    for(const field of ['title','agency','company','kind','method','region'])restored[field]=plain(row[field]);
+    return restored;
+  });
+}
 const amount=value=>{const digits=String(value??'').replace(/[,\s]/g,'');return digits&&Number.isFinite(Number(digits))?Math.floor(Number(digits)):null;};
 export function regionMatches(row,region){return !region||region==='전국'||(ALIASES[region]||[region]).some(name=>[row.region,row.agency,row.title,row.company].join(' ').includes(name));}
 export function contractDetailUrl(item){

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {normalizeBid,fetchBidRecords,bidDetailUrl,visibleBidRecords,fetchBidYear,bidYearQuery,bidRecentRange} from '../bids.mjs';
 import {initialState,merge,validateConfig,parseKeywords} from '../core.mjs';
 import {alertStoreKey,TOOLS} from '../tools.mjs';
-import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths} from '../contracts-core.mjs';
+import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths,contractText,restoreContractRows} from '../contracts-core.mjs';
 const defaults=JSON.parse(await readFile(new URL('../assets/defaults.json',import.meta.url),'utf8')),config=validateConfig(defaults,defaults);
 const now=new Date('2026-12-01T05:00:00Z');
 test('three tools have separate entry screens and bid/prespec histories do not collide',()=>{
@@ -107,6 +107,21 @@ test('contract fields and detailed links match the existing desktop search',()=>
   assert.equal(r.agency,'충청북도 청주시');assert.equal(r.region,'충북');assert.equal(r.date,'2026-12-01');assert.equal(r.amount,70000000);
   const url=new URL(contractDetailUrl(item('R26TA1','삼안',1)));assert.equal(url.searchParams.get('ctrtNo'),'R26TA1');assert.equal(url.searchParams.get('ctrtChgOrd'),'00');assert.equal(url.hostname,'www.g2b.go.kr');
   assert.equal(regionMatches(r,'충북'),true);assert.equal(regionMatches(r,'전남'),false);
+});
+test('contract search highlights and numeric entities become plain titles and company names',()=>{
+  const row=normalizeContract({...item('markup','&#40;주&#41;삼안',70000000),bizNm:'&#x27;&lt;b&gt;정원&lt;/b&gt;의 삶&#x27; 및 <b>정원</b> 설계 &amp; 조성'});
+  assert.equal(row.title,"'정원의 삶' 및 정원 설계 & 조성");assert.equal(row.company,'(주)삼안');
+  assert.equal(contractText('&amp;lt;b&amp;gt;정원&amp;lt;/b&amp;gt;&nbsp;계획'),'정원 계획');
+  assert.equal(contractText('&#x1F333; 정원, 면적 < 100'),'🌳 정원, 면적 < 100');
+  assert.doesNotThrow(()=>contractText('&#99999999; &#xD800;'));
+});
+test('previously cached contract rows are cleaned without losing dates, amounts, links or company grouping',()=>{
+  const cached=[{...normalizeContract(item('cached','삼안',70000000)),title:'서울 &lt;b&gt;정원&lt;/b&gt; 설계',company:'&#40;주&#41;삼안',agency:'서울특별시 &amp; 공원사업소'},null];
+  const before=structuredClone(cached),restored=restoreContractRows(cached);
+  assert.equal(restored.length,1);assert.equal(restored[0].title,'서울 정원 설계');assert.equal(restored[0].agency,'서울특별시 & 공원사업소');
+  for(const field of ['id','number','date','amount','link'])assert.equal(restored[0][field],cached[0][field]);
+  assert.equal(filterContracts(restored,{title:'정원',company:'삼안'}).length,1);
+  assert.equal(companySummary(restored)[0].company,'삼안');assert.deepEqual(cached,before);assert.deepEqual(restoreContractRows(restored),restored);
 });
 test('contract filters apply exclusions and million-won thresholds before company rankings',()=>{
   const rows=[normalizeContract(item('1','(주)삼안',60000000)),normalizeContract(item('2','주식회사 삼안',40000000)),normalizeContract({...item('3','다른업체',80000000),bizNm:'공원 감리'})];
