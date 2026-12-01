@@ -29,17 +29,17 @@ window.fetch=async(resource,options)=>{
   document.documentElement.dataset.qaYearCalls=String(++yearCalls);
   const year=url.searchParams.get('inqryBgnDt').slice(0,4),day=v=>v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8),start=day(url.searchParams.get('inqryBgnDt')),end=day(url.searchParams.get('inqryEndDt'));
   const row=(no,title,date)=>({bidNtceNo:no,bidNtceOrd:'000',bidNtceNm:title,bidNtceDt:date+' 09:00:00',bidClseDt:date+' 18:00:00',asignBdgtAmt:70000000});
-  items=[row('YEAR-1','교량 기본계획 (시험 자료)',year+'-01-02'),row('YEAR-2','교량 설계 (시험 자료)',year+'-12-01'),row('YEAR-3','교량 환경 영향평가 (시험 자료)',year+'-06-10')].filter(r=>r.bidNtceDt.slice(0,10)>=start&&r.bidNtceDt.slice(0,10)<=end&&r.bidNtceNm.includes(url.searchParams.get('bidNtceNm')));
+  items=[row('YEAR-1','교량 기본계획 (시험 자료)',year+'-01-02'),row('YEAR-2','교량 설계 (시험 자료)',year+'-12-01'),row('YEAR-3','교량 환경 영향평가 (시험 자료)',year+'-06-10'),row('AND-1','남해 지방정원 조성 용역 (시험 자료)',year+'-01-02'),row('AND-2','남해 공원 설계 (시험 자료)',year+'-01-02'),row('AND-3','다른 지역 지방정원 조성 (시험 자료)',year+'-01-02'),row('AND-4','지방정원 조성 남해 설계 (시험 자료)',year+'-12-01')].filter(r=>r.bidNtceDt.slice(0,10)>=start&&r.bidNtceDt.slice(0,10)<=end&&r.bidNtceNm.includes(url.searchParams.get('bidNtceNm')));
  }else{document.documentElement.dataset.qaMainCalls=String(++mainCalls);items=${JSON.stringify(raw)};}
  return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}));
 };
-await import('/app.mjs?v=3.1.3');`;
+await import('/app.mjs?v=3.1.4');`;
 http.createServer(async(req,res)=>{
   try{
     const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';res.setHeader('Cache-Control','no-store');
     if(name==='__qa.mjs'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(setup);return;}
     if(!allowed.has(name)){res.writeHead(404);res.end('Not found');return;}
-    let data=await readFile(resolve(root,name));if(name==='bids.html')data=data.toString('utf8').replace('src="./app.mjs?v=3.1.3"','src="/__qa.mjs"');
+    let data=await readFile(resolve(root,name));if(name==='bids.html')data=data.toString('utf8').replace('src="./app.mjs?v=3.1.4"','src="/__qa.mjs"');
     res.setHeader('Content-Type',types[extname(name)]);res.end(data);
   }catch{res.writeHead(500);res.end('QA preview failed');}
 }).listen(4177,'127.0.0.1',()=>console.log('Bid QA: http://127.0.0.1:4177/#bids (61 saved / 54 eligible synthetic notices)'));

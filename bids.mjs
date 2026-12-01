@@ -1,8 +1,10 @@
-import {UserError,clean,parseDate,matches,kstDay,offsetDay,parseResponse} from './core.mjs?v=3.1.3';
+import {UserError,clean,parseDate,matches,kstDay,offsetDay,parseResponse} from './core.mjs?v=3.1.4';
 export const BID_API_URL='https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02';
 export const BID_SEARCH_URL='https://apis.data.go.kr/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02';
 export const BID_GUIDE='https://www.data.go.kr/data/15129394/openapi.do';
 export const bidRecentRange=(now=new Date())=>({start:offsetDay(kstDay(now),-6),end:kstDay(now)});
+export const bidSearchTerms=value=>[...new Set(clean(value).split(/[,，]/).map(clean).filter(Boolean))];
+const searchText=value=>String(value??'').replace(/\s+/g,'').toLocaleLowerCase();
 const pick=(item,...keys)=>clean(keys.map(k=>item[k]).find(v=>v!==undefined&&v!==null&&v!==''));
 export function bidDetailUrl(record){
   try{const url=new URL(record.link);if(['www.g2b.go.kr','g2b.go.kr'].includes(url.hostname)&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.password){url.protocol='https:';return url.href;}}catch{}
@@ -30,13 +32,14 @@ export function visibleBidRecords(records,config,{recentDays=0,now=new Date()}={
 }
 export function bidYearQuery(input,now=new Date()){
   const keyword=clean(input.keyword),year=Number(input.year),current=Number(kstDay(now).slice(0,4));
-  if(!keyword||keyword.length>100)throw new UserError('검색할 단어 또는 용역명을 1~100자로 입력하세요.');
+  if(!keyword||keyword.length>100||!bidSearchTerms(keyword).length)throw new UserError('검색할 단어 또는 용역명을 1~100자로 입력하세요.');
   if(!Number.isInteger(year)||year<1995||year>current)throw new UserError(`조회 연도는 1995~${current}년으로 입력하세요.`);
   return {keyword,year,start:`${year}-01-01`,end:year===current?kstDay(now):`${year}-12-31`};
 }
-async function fetchBidRange(config,key,{start,end},{fetchImpl=fetch,progress=()=>{},signal,keyword='',pauseMs=150}={}){
+async function fetchBidRange(config,key,{start,end},{fetchImpl=fetch,progress=()=>{},signal,keyword='',keywordTerms=[],pauseMs=150}={}){
   if(!key.trim())throw new UserError('설정에서 공공데이터포털 API 인증키를 입력하세요.','KEY_MISSING');
   let decoded;try{decoded=decodeURIComponent(key.trim());}catch{throw new UserError('인증키 형식을 확인하세요.','KEY_FORMAT');}
+  const required=(keywordTerms.length?keywordTerms:keyword?[keyword]:[]).map(searchText);
   const all=new Map(),ranges=Math.floor((Date.parse(end)-Date.parse(start))/86400000/7)+1;let requests=0,index=0;
   for(let day=start;day<=end;day=offsetDay(day,7)){
     const segmentEnd=offsetDay(day,6)>end?end:offsetDay(day,6);index++;
@@ -50,7 +53,7 @@ async function fetchBidRange(config,key,{start,end},{fetchImpl=fetch,progress=()
       try{response=await fetchImpl(url,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000),credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});}catch{throw new UserError(signal?.aborted?'조회를 취소했습니다.':'입찰공고 API 연결에 실패했습니다. 인터넷·방화벽을 확인하세요.',signal?.aborted?'CANCELLED':'API_CONNECTION');}
       let parsed;
       try{parsed=parseResponse(await response.text(),response.status);}catch(error){if(['API_20','API_30'].includes(error.code))throw new UserError('입찰공고정보서비스의 활용신청·승인 상태와 인증키를 확인하세요. 설정에서 해당 서비스 신청 화면을 열 수 있습니다.',error.code);throw error;}
-      for(const item of parsed.items){const r=normalizeBid(item);if(r.number&&r.date?.slice(0,10)>=start&&r.date.slice(0,10)<=end&&matches(r,config)&&(!keyword||r.title.replace(/\s+/g,'').toLocaleLowerCase().includes(keyword.replace(/\s+/g,'').toLocaleLowerCase())))all.set(r.id,r);}
+      for(const item of parsed.items){const r=normalizeBid(item);if(r.number&&r.date?.slice(0,10)>=start&&r.date.slice(0,10)<=end&&matches(r,config)&&required.every(term=>searchText(r.title).includes(term)))all.set(r.id,r);}
       received+=parsed.items.length;
       if(!parsed.items.length||received>=parsed.total)break;
     }
@@ -62,6 +65,7 @@ export async function fetchBidRecords(config,key,state,options={}){
 }
 export async function fetchBidYear(config,key,input,options={}){
   const query=bidYearQuery(input,options.now),filters={...config,search_keywords:[],business_categories:[],exclude_keywords:input.applyFilters===false?[]:config.exclude_keywords,min_budget_amount:input.applyFilters===false?0:config.min_budget_amount};
-  const records=await fetchBidRange(filters,key,query,{...options,keyword:query.keyword});
+  const terms=bidSearchTerms(query.keyword);
+  const records=await fetchBidRange(filters,key,query,{...options,keyword:terms[0],keywordTerms:terms});
   return {...query,records:visibleBidRecords(records,filters)};
 }

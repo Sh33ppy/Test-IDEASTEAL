@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {normalizeBid,fetchBidRecords,bidDetailUrl,visibleBidRecords,fetchBidYear,bidYearQuery,bidRecentRange} from '../bids.mjs';
+import {normalizeBid,fetchBidRecords,bidDetailUrl,visibleBidRecords,fetchBidYear,bidYearQuery,bidRecentRange,bidSearchTerms} from '../bids.mjs';
 import {initialState,merge,validateConfig,parseKeywords} from '../core.mjs';
 import {alertStoreKey,TOOLS} from '../tools.mjs';
 import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths,contractText,restoreContractRows} from '../contracts-core.mjs';
@@ -82,6 +82,29 @@ test('year query rejects missing keywords and future years, limits current year 
   for(const input of [{keyword:'',year:2025},{keyword:'교량',year:2027}])assert.throws(()=>bidYearQuery(input,now));
   const controller=new AbortController();let calls=0;
   await assert.rejects(fetchBidYear(config,'synthetic-key',{keyword:'교량',year:2025},{now,pauseMs:0,signal:controller.signal,fetchImpl:async()=>{if(++calls===2)controller.abort();return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[],totalCount:0}}}));}}),error=>error.code==='CANCELLED');assert.equal(calls,2);
+});
+test('manual comma-separated terms require every term in the same title, including after pagination and with optional filters disabled',async()=>{
+  const items=[
+    {bidNtceNo:'AND-1',bidNtceNm:'남해 지방정원 조성 기본계획'},
+    {bidNtceNo:'AND-2',bidNtceNm:'남해 공원 조성 용역'},
+    {bidNtceNo:'AND-3',bidNtceNm:'다른 지역 지방정원 조성'},
+    {bidNtceNo:'AND-4',bidNtceNm:'지방 정원 조성 남해 설계 환경영향평가'}
+  ].map(item=>({...item,bidNtceDt:'2026-01-02 09:00:00',asignBdgtAmt:1000000}));
+  for(const keyword of ['남해, 지방정원','지방정원，남해']){
+    const calls=[];
+    const result=await fetchBidYear({...config,min_budget_amount:90000000,exclude_keywords:['환경영향']},'synthetic-key',{keyword,year:2026,applyFilters:false},{now,pauseMs:0,fetchImpl:async input=>{
+      const url=new URL(input);calls.push(url);assert.equal(url.searchParams.get('bidNtceNm'),bidSearchTerms(keyword)[0]);
+      const selected=url.searchParams.get('inqryBgnDt')==='202601010000'?items:[],page=Number(url.searchParams.get('pageNo'));
+      return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:selected.slice((page-1)*2,page*2),totalCount:selected.length}}}));
+    }});
+    assert.deepEqual(result.records.map(row=>row.number),['AND-4','AND-1']);assert.equal(calls.length,49);
+    assert.equal(result.keyword,keyword);
+  }
+});
+test('manual keyword parsing ignores empty comma entries, preserves phrases, and rejects a separator-only query',()=>{
+  assert.deepEqual(bidSearchTerms(' 남해, 지방정원,,남해， '),['남해','지방정원']);
+  assert.deepEqual(bidSearchTerms('남해 지방정원'),['남해 지방정원']);
+  assert.throws(()=>bidYearQuery({keyword:' , ， ',year:2026},now));
 });
 test('saved keyword lists support comma, full-width comma and line breaks without splitting phrases by spaces',()=>{
   assert.deepEqual(parseKeywords('환경영향\n감리，위탁;환경 영향'),['환경영향','감리','위탁','환경 영향']);
