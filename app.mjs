@@ -1,11 +1,13 @@
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput } from './core.mjs?v=3.0.1';
-import { makeXlsx } from './xlsx.mjs?v=3.0.1';
-import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords} from './bids.mjs?v=3.0.1';
-import {alertStoreKey} from './tools.mjs?v=3.0.1';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput,parseKeywords } from './core.mjs?v=3.1.0';
+import { makeXlsx } from './xlsx.mjs?v=3.1.0';
+import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange} from './bids.mjs?v=3.1.0';
+import {initBidSearch} from './bid-search.mjs?v=3.1.0';
+import {alertStoreKey} from './tools.mjs?v=3.1.0';
 
 const $ = id => document.getElementById(id);
 const PREFIX = 'saman.prespec.web.v2.';
 const IS_BID=document.documentElement.dataset.tool==='bids',TOOL=IS_BID?'bids':'prespec',TYPE=IS_BID?'입찰공고':'사전규격 공고';
+const retentionWeeks=()=>IS_BID?1:config.retention_weeks;
 const STORE = alertStoreKey(TOOL), CONFIG = PREFIX + 'config', KEY = PREFIX + 'api-key';
 const recordLink=record=>IS_BID?bidDetailUrl(record):detailUrl(record.number);
 const defaults = await fetch('./assets/defaults.json', { cache:'no-cache' }).then(r => { if (!r.ok) throw new Error('기본 설정을 불러오지 못했습니다.'); return r.json(); });
@@ -39,16 +41,16 @@ function mutate(action) { commit(action(latestState())); render(); }
 try {
   config = readConfig();
   state = latestState(); apiKey = sessionStorage.getItem(KEY) || localStorage.getItem(KEY) || '';
-  commit(prune(state, config.retention_weeks));
+  commit(prune(state, retentionWeeks()));
 } catch (error) {
   config = validateConfig(defaults,defaults); state = initialState();
   status(error instanceof UserError ? error.message : '브라우저 저장 기능을 사용할 수 없습니다. 일반 브라우저 창으로 다시 열어주세요.', 'error');
 }
 const storedRecords = () => state.events.map(e => ({ ...state.records[e.key], detectedAt:e.detected_at, read:!!e.read })).filter(r => r.id).reverse();
-const activeRecords = () => {const records=storedRecords();return IS_BID?visibleBidRecords(records,config):records;};
-function shownRecords() { return activeRecords().filter(r => (filter === 'all' || !r.read) && (!query || [r.title,r.organization,r.number,r.announcer].some(v => String(v||'').toLocaleLowerCase().includes(query)))); }
+const activeRecords = () => {const records=storedRecords();return IS_BID?visibleBidRecords(records,readConfig(),{recentDays:7}):records;};
+function shownRecords(records=activeRecords()) { return records.filter(r => (filter === 'all' || !r.read) && (!query || [r.title,r.organization,r.number,r.announcer].some(v => String(v||'').toLocaleLowerCase().includes(query)))); }
 function render() {
-  const all = activeRecords(), shown = shownRecords(), active = new Set(all.map(r => r.id));
+  const all = activeRecords(), shown = shownRecords(all), active = new Set(all.map(r => r.id));
   selected = new Set([...selected].filter(id => active.has(id)));
   $('stat-total').replaceChildren(document.createTextNode(money.format(all.length)), el('small','','건'));
   const unread = all.filter(r => !r.read).length;
@@ -79,14 +81,14 @@ function render() {
   if(!shown.length){
     const initial=state.initial_sync_pending,conditionHidden=IS_BID&&!all.length&&storedRecords().length>0,recoverable=!initial&&!conditionHidden&&state.last_query_count>0;
     $('empty-title').textContent = all.length ? '검색 결과가 없습니다' : conditionHidden ? '현재 검색 조건에 맞는 공고가 없습니다' : initial ? '첫 조회를 준비해 주세요' : recoverable ? '조회된 기존 공고를 불러올 수 있습니다' : '조건에 맞는 공고가 없습니다';
-    $('empty-description').textContent = all.length ? '검색어 또는 읽음 필터를 변경해 주세요.' : conditionHidden ? '보관 중인 공고가 포함·제외 검색어 또는 예산 조건에 따라 숨겨졌습니다. 설정에서 검색 조건을 변경하면 목록에 즉시 반영됩니다.' : initial ? 'API 키를 설정하고 재확인을 누르면 기존 공고부터 목록에 표시합니다.' : recoverable ? `최근 조회 결과는 ${state.last_query_count}건입니다. 기존 공고 불러오기를 누르면 현재 조회 결과를 목록에 추가합니다.\n이전에 삭제한 공고도 포함될 수 있으며, 신규 알림은 울리지 않습니다.` : '현재 검색 조건의 조회 결과가 없거나 보관기간이 지났습니다. 설정을 확인하거나 재확인을 눌러주세요.';
+    $('empty-description').textContent = all.length ? '검색어 또는 읽음 필터를 변경해 주세요.' : conditionHidden ? '최근 7일 범위와 포함·제외 검색어, 예산 조건에 맞는 공고가 없습니다. 설정에서 조건을 변경하거나 수동조회로 이전 연도를 검색하세요.' : initial ? 'API 키를 설정하고 재확인을 누르면 기존 공고부터 목록에 표시합니다.' : recoverable ? `최근 조회 결과는 ${state.last_query_count}건입니다. 기존 공고 불러오기를 누르면 현재 조회 결과를 목록에 추가합니다.\n이전에 삭제한 공고도 포함될 수 있으며, 신규 알림은 울리지 않습니다.` : '현재 검색 조건의 조회 결과가 없거나 보관기간이 지났습니다. 설정을 확인하거나 재확인을 눌러주세요.';
     $('empty-action').hidden = !!all.length||conditionHidden; $('empty-action').disabled=busy;
     $('empty-action').textContent = !apiKey ? 'API 키 설정' : recoverable ? '기존 공고 불러오기' : '재확인';
   }
   $('selection-count').textContent = selected.size ? `${selected.size}건 선택됨` : '선택한 항목 없음';
   const checked=shown.filter(r=>selected.has(r.id)).length; $('select-all').checked=!!shown.length&&checked===shown.length; $('select-all').indeterminate=checked>0&&checked<shown.length;
   $('select-all').disabled=!shown.length;
-  for(const id of ['check-button','settings-button','pause-button'])if($(id))$(id).disabled=busy;
+  for(const id of ['check-button','settings-button','pause-button','bid-history-button'])if($(id))$(id).disabled=busy;
   $('read-selected').disabled=busy||!selected.size; $('delete-button').disabled=busy||!selected.size;
   $('read-all').disabled=busy||!unread; $('export-button').disabled=!all.length;
   if(!IS_BID){
@@ -97,7 +99,7 @@ function render() {
     const n=config.notification;
     $('schedule-text').textContent=`자동조회 : ${n.weekdays_only?'평일':'매일'} ${n.business_hours_only?String(n.start_hour).padStart(2,'0')+':00–'+String(n.end_hour).padStart(2,'0')+':00':'24시간'} · ${n.interval_seconds/60}분 간격 (한국시간)`;
   }
-  $('retention-text').textContent=`리스트 보관기간은 ${config.retention_weeks===1?'일주일':config.retention_weeks+'주('+config.retention_weeks*7+'일)'}로 설정됨. 필요에 따라 사용자에 따라 변경가능`;
+  if(IS_BID){const range=bidRecentRange();$('retention-text').textContent=`공고 일시 기준 최근 7일 전체 · ${range.start} ~ ${range.end} · 입찰마감 공고도 포함`;}else $('retention-text').textContent=`리스트 보관기간은 ${config.retention_weeks===1?'일주일':config.retention_weeks+'주('+config.retention_weeks*7+'일)'}로 설정됨. 필요에 따라 사용자에 따라 변경가능`;
 }
 function markRead(ids) { try { const chosen=new Set(ids);mutate(next=>{for(const e of next.events)if(chosen.has(e.key))e.read=true;return next;}); }catch(e){toast(e.message);} }
 function openDetail(r) { if(!r.number){toast('공고 번호가 없습니다.');return;} const opened=window.open(recordLink(r),'_blank','noopener,noreferrer');void opened;markRead([r.id]);navigator.clipboard?.writeText(r.number).then(()=>toast('공고 번호를 복사했습니다. 홈페이지에서 상세 화면이 열리지 않으면 검색에 사용하세요.')).catch(()=>{}); }
@@ -119,10 +121,10 @@ async function performCheck({ includeExisting = false } = {}) {
   busy=true;lastAttempt=Date.now();render();status(`나라장터 ${IS_BID?'입찰공고':'사전규격'}을 조회하고 있습니다.`,'loading');
   try{
     const records=await (IS_BID?fetchBidRecords:fetchRecords)(config,apiKey,latestState(),{progress:({requests,page})=>status(`나라장터 조회 중 · 요청 ${requests}회 · ${page}페이지`,'loading')});
-    const result=merge(latestState(),records,config.retention_weeks,new Date(),{includeExisting});
+    const result=merge(latestState(),records,retentionWeeks(),new Date(),{includeExisting});
     commit(result.state);
     if(includeExisting){filter='all';query='';$('search-input').value='';document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter==='all';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});}
-    status(includeExisting?`기존 공고 불러오기 완료 · ${result.loaded}건을 목록에 추가 · 기존 공고는 읽음 처리` : result.baseline?`최초 조회 완료 · 기존 ${result.loaded}건을 목록에 표시 · 기존 공고는 읽음 처리, 이후 신규 공고부터 알림`:`조회 완료 · 이번 신규 ${result.added}건 · 보관 목록 ${activeRecords().length}건 · 조건에 맞는 조회 결과 ${records.length}건`);
+    status(IS_BID?`조회 완료 · 이번 신규 ${result.added}건 · 최근 7일 조건에 맞는 목록 ${activeRecords().length}건${result.baseline?' · 기존 공고는 읽음 처리':''}`:includeExisting?`기존 공고 불러오기 완료 · ${result.loaded}건을 목록에 추가 · 기존 공고는 읽음 처리` : result.baseline?`최초 조회 완료 · 기존 ${result.loaded}건을 목록에 표시 · 기존 공고는 읽음 처리, 이후 신규 공고부터 알림`:`조회 완료 · 이번 신규 ${result.added}건 · 보관 목록 ${activeRecords().length}건 · 조건에 맞는 조회 결과 ${records.length}건`);
     if(result.added){toast(`새 ${TYPE} ${result.added}건이 등록되었습니다.`);beep();showNewNoticeAlarm(result.newKeys);}
   }catch(error){const message=error instanceof UserError?error.message:'조회 결과를 저장하지 못했습니다. 브라우저 저장 공간과 설정을 확인하세요.';try{mutate(next=>({...next,failures:(next.failures||0)+1,last_error:message}));}catch{}status(`${message}${error.code?' ('+error.code+')':''}`,'error');}
   finally{busy=false;render();}
@@ -135,7 +137,7 @@ function showSettings() {
   const c=config,n=c.notification;
   $('api-key').value=apiKey;$('api-key').type='password';$('toggle-key').textContent='표시';$('remember-key').checked=!!localStorage.getItem(KEY);
   $('include-keywords').value=c.search_keywords.join(', ');$('exclude-keywords').value=c.exclude_keywords.join(', ');
-  $('min-budget').value=formatBudgetInput(c.min_budget_amount);$('min-budget').setCustomValidity('');$('retention-weeks').value=c.retention_weeks;
+  $('min-budget').value=formatBudgetInput(c.min_budget_amount);$('min-budget').setCustomValidity('');if($('retention-weeks'))$('retention-weeks').value=c.retention_weeks;
   if(!IS_BID){$('interval').value=n.interval_seconds/60;$('start-hour').value=n.start_hour;$('end-hour').value=n.end_hour;$('weekdays').checked=n.weekdays_only;$('hours-only').checked=n.business_hours_only;$('sound').checked=n.sound;}
   $('settings-error').textContent='';$('settings-dialog').showModal();
 }
@@ -154,11 +156,11 @@ $('settings-form').addEventListener('submit',event=>{
   event.preventDefault();
   try{
     const notification=IS_BID?config.notification:{interval_seconds:Number($('interval').value)*60,start_hour:Number($('start-hour').value),end_hour:Number($('end-hour').value),weekdays_only:$('weekdays').checked,business_hours_only:$('hours-only').checked,sound:$('sound').checked};
-    const next=validateConfig({...config,search_keywords:$('include-keywords').value.split(','),exclude_keywords:$('exclude-keywords').value.split(','),min_budget_amount:parseBudgetInput($('min-budget').value),retention_weeks:Number($('retention-weeks').value),notification},defaults);
+    const next=validateConfig({...config,search_keywords:parseKeywords($('include-keywords').value),exclude_keywords:parseKeywords($('exclude-keywords').value),min_budget_amount:parseBudgetInput($('min-budget').value),retention_weeks:IS_BID?config.retention_weeks:Number($('retention-weeks').value),notification},defaults);
     const key=$('api-key').value.trim();
     localStorage.setItem(CONFIG,JSON.stringify(next));
     if($('remember-key').checked){localStorage.setItem(KEY,key);sessionStorage.removeItem(KEY);}else{sessionStorage.setItem(KEY,key);localStorage.removeItem(KEY);}
-    config=next;apiKey=key;commit(prune(latestState(),config.retention_weeks));render();$('api-key').value='';$('settings-dialog').close();status(IS_BID?'설정 저장 완료 · 검색 조건을 기존 목록에도 반영했습니다. 재확인을 누르면 새 공고를 조회합니다.':'설정 저장 완료 · 재확인을 누르면 즉시 조회합니다.');lastAttempt=0;
+    config=next;apiKey=key;commit(prune(latestState(),retentionWeeks()));render();$('api-key').value='';$('settings-dialog').close();status(IS_BID?`설정 저장 완료 · 제외 조건 적용 · 최근 7일 목록 ${activeRecords().length}건`:'설정 저장 완료 · 재확인을 누르면 즉시 조회합니다.');lastAttempt=0;
     try{audio ||= new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{});}catch{}
   }catch(error){$('settings-error').textContent=error instanceof UserError?error.message:'설정을 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.';}
 });
@@ -189,7 +191,7 @@ $('import-file').addEventListener('change',async event=>{
     for(const e of imported.events)if(!existing.has(e.key)){current.events.push(e);current.records[e.key]=imported.records[e.key];existing.add(e.key);}
     current.known_keys=[...new Set([...current.known_keys,...(source.known_keys||[]).filter(v=>typeof v==='string'),...Object.keys(imported.records)])];current.initial_sync_pending=false;
     if(source.last_success_at&&Number.isFinite(Date.parse(source.last_success_at))&&!current.last_success_at){current.last_success_at=source.last_success_at;if(Number.isInteger(source.last_query_count)&&source.last_query_count>=0)current.last_query_count=source.last_query_count;}
-    commit(prune(current,config.retention_weeks));render();toast(`가져오기 완료 · 보관기간 내 목록 ${activeRecords().length}건`);
+    commit(prune(current,retentionWeeks()));render();toast(`가져오기 완료 · 보관기간 내 목록 ${activeRecords().length}건`);
   }catch(error){toast(error instanceof UserError?error.message:'파일을 읽지 못했습니다. 올바른 JSON 백업을 선택하세요.');}finally{event.target.value='';}
 });
 async function digestLabel(label){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(PREFIX+'brand:'+label));return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');}
@@ -209,12 +211,13 @@ $('branding-form').addEventListener('submit',async event=>{
   }catch(error){$('branding-error').textContent=error instanceof UserError?error.message:'표기를 저장하지 못했습니다. HTTPS 주소에서 다시 확인하세요.';}finally{button.disabled=false;}
 });
 window.addEventListener('storage',event=>{try{if(event.key===STORE){state=latestState();render();}if(event.key===CONFIG){config=readConfig();render();}if(event.key===KEY){apiKey=sessionStorage.getItem(KEY)||localStorage.getItem(KEY)||'';render();}if(event.key===PREFIX+'brand')readBrand().then(label=>$('brand-label').textContent=label);}catch{status('다른 탭의 목록을 읽지 못했습니다. 페이지를 새로 고쳐주세요.','error');}});
-async function tick(){if(busy)return;try{const next=prune(latestState(),config.retention_weeks);if(JSON.stringify(next)!==JSON.stringify(state)){commit(next);render();}else render();if(!IS_BID&&apiKey&&automaticQueryDue(config,lastAttempt))await check();}catch(error){status(error instanceof UserError?error.message:'브라우저 저장 상태를 확인하세요.','error');}}
+async function tick(){if(busy)return;try{const next=prune(latestState(),retentionWeeks());if(JSON.stringify(next)!==JSON.stringify(state)){commit(next);render();}else render();if(!IS_BID&&apiKey&&automaticQueryDue(config,lastAttempt))await check();}catch(error){status(error instanceof UserError?error.message:'브라우저 저장 상태를 확인하세요.','error');}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
 window.addEventListener('pagehide',()=>{$('api-key').value='';$('branding-password').value='';});
 $('brand-label').textContent=await readBrand();
 render();if(apiKey)status(state.last_error||(IS_BID?'재확인을 누르면 입찰공고를 수동 조회합니다.':'설정된 조건으로 자동조회 대기 중입니다.'),state.last_error?'error':'');
 setInterval(tick,15000);setTimeout(tick,1000);
 document.documentElement.dataset.version=VERSION;
+if(IS_BID)initBidSearch({getConfig:readConfig,getKey:()=>apiKey,requestKey:showSettings});
 
 window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='saman:show-unread')return;filter='unread';query='';$('search-input').value='';document.querySelectorAll('[data-filter]').forEach(button=>{const active=button.dataset.filter==='unread';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));});render();$('list-title').scrollIntoView({block:'start'});});

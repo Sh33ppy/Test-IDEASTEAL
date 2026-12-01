@@ -1,11 +1,11 @@
-import {TOOLS} from './tools.mjs?v=3.0.1';
+import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=3.1.0';
 const frames=new Map();let active='';let pending=null;
 const navigation=document.getElementById('tool-navigation'),stage=document.getElementById('tool-stage');
 const allowed=new Map(TOOLS.map(tool=>[tool.id,tool]));
 for(const tool of TOOLS){const button=document.createElement('button');button.type='button';button.className='tool-button';button.dataset.tool=tool.id;button.setAttribute('aria-label',tool.name);button.textContent=tool.name;button.addEventListener('click',()=>selectTool(tool.id,true));navigation.append(button);}
 function selectTool(id,updateHash=false){
   const tool=allowed.get(id)||TOOLS[0];active=tool.id;
-  if(!frames.has(active)){const frame=document.createElement('iframe');frame.className='tool-frame';frame.title=tool.name;frame.src='./'+tool.file;frame.dataset.tool=active;frames.set(active,frame);stage.append(frame);}
+  if(!frames.has(active)){const frame=document.createElement('iframe');frame.className='tool-frame';frame.title=tool.name;frame.src='./'+tool.file+'?v='+WORKSPACE_VERSION;frame.dataset.tool=active;frames.set(active,frame);stage.append(frame);}
   for(const [name,frame]of frames)frame.hidden=name!==active;
   for(const button of navigation.querySelectorAll('button')){const selected=button.dataset.tool===active;button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));}
   document.title=tool.name+' · 삼안 업무 도구';

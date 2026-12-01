@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {normalizeBid,fetchBidRecords,bidDetailUrl,visibleBidRecords} from '../bids.mjs';
-import {initialState,merge,validateConfig} from '../core.mjs';
+import {normalizeBid,fetchBidRecords,bidDetailUrl,visibleBidRecords,fetchBidYear,bidYearQuery,bidRecentRange} from '../bids.mjs';
+import {initialState,merge,validateConfig,parseKeywords} from '../core.mjs';
 import {alertStoreKey,TOOLS} from '../tools.mjs';
 import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths} from '../contracts-core.mjs';
 const defaults=JSON.parse(await readFile(new URL('../assets/defaults.json',import.meta.url),'utf8')),config=validateConfig(defaults,defaults);
@@ -21,9 +21,9 @@ test('unsafe bid detail URLs are replaced by a known official link',()=>{
   for(const link of ['javascript:alert(1)','https://evil.example/?key=x','https://user:pass@www.g2b.go.kr/'])assert.equal(new URL(bidDetailUrl({number:'abc',order:'001',link})).hostname,'www.g2b.go.kr');
   assert.equal(bidDetailUrl({link:'http://www.g2b.go.kr/link/test'}),'https://www.g2b.go.kr/link/test');
 });
-test('bid requests use the current official API and split a missed period into seven-day chunks',async()=>{
-  const calls=[];const rows=await fetchBidRecords(config,'synthetic+key=',{...initialState(),last_success_at:'2026-11-15T00:00:00Z'},{now,fetchImpl:async(url,options)=>{calls.push(new URL(url));assert.equal(options.credentials,'omit');return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[{bidNtceNo:'B1',bidNtceOrd:'000',bidNtceNm:'공원 설계',asignBdgtAmt:70000000}],totalCount:1}}}));}});
-  assert.ok(calls.length>=3);assert.equal(rows.length,1);
+test('main bid requests always cover the latest seven calendar days regardless of the last saved query',async()=>{
+  const calls=[];const rows=await fetchBidRecords(config,'synthetic+key=',{...initialState(),last_success_at:'2026-11-15T00:00:00Z'},{now,fetchImpl:async(url,options)=>{calls.push(new URL(url));assert.equal(options.credentials,'omit');return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[{bidNtceNo:'B1',bidNtceOrd:'000',bidNtceNm:'공원 설계',bidNtceDt:'2026-12-01 09:00:00',asignBdgtAmt:70000000}],totalCount:1}}}));}});
+  assert.equal(calls.length,1);assert.equal(rows.length,1);assert.equal(calls[0].searchParams.get('inqryBgnDt'),'202611250000');assert.equal(calls[0].searchParams.get('inqryEndDt'),'202612012359');
   for(const url of calls){assert.equal(url.pathname,'/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServc02');assert.equal(url.searchParams.get('serviceKey'),'synthetic+key=');const start=url.searchParams.get('inqryBgnDt'),end=url.searchParams.get('inqryEndDt'),day=v=>Date.parse(v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8));assert.ok((day(end)-day(start))/86400000<=6);}
 });
 test('bid API permission errors identify the bid service without exposing the key',async()=>{
@@ -50,11 +50,51 @@ test('bid lists use descending announcement time rather than discovery or respon
 });
 test('incoming bid records also exclude environmental-impact titles with or without spacing',async()=>{
   const rows=await fetchBidRecords({...config,exclude_keywords:['환경영향']},'synthetic-key',initialState(),{now,fetchImpl:async()=>new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[
-    {bidNtceNo:'B1',bidNtceNm:'공원 환경영향평가 용역',asignBdgtAmt:70000000},
-    {bidNtceNo:'B2',bidNtceNm:'공원 환경 영향 검토 용역',asignBdgtAmt:70000000},
-    {bidNtceNo:'B3',bidNtceNm:'공원 조성 설계 용역',asignBdgtAmt:70000000}
+    {bidNtceNo:'B1',bidNtceNm:'공원 환경영향평가 용역',bidNtceDt:'2026-12-01 09:00:00',asignBdgtAmt:70000000},
+    {bidNtceNo:'B2',bidNtceNm:'공원 환경 영향 검토 용역',bidNtceDt:'2026-12-01 09:00:00',asignBdgtAmt:70000000},
+    {bidNtceNo:'B3',bidNtceNm:'공원 조성 설계 용역',bidNtceDt:'2026-12-01 09:00:00',asignBdgtAmt:70000000}
   ],totalCount:3}}}))});
   assert.deepEqual(rows.map(r=>r.number),['B3']);
+});
+test('61 saved notices with seven excluded titles produce exactly 54 recent rows and include already closed bids',()=>{
+  const rows=Array.from({length:61},(_,i)=>normalizeBid({bidNtceNo:'B'+i,bidNtceNm:`공원 ${i>=54?'환경 영향평가':'설계'} ${i}`,bidNtceDt:'2026-11-25 00:00:00',bidClseDt:'2026-11-26 09:00:00',asignBdgtAmt:70000000}));
+  rows.push({...rows[0],id:'old',number:'old',date:'2026-11-24T23:59:00+09:00'},{...rows[0],id:'future',number:'future',date:'2026-12-02T00:00:00+09:00'});
+  const result=visibleBidRecords(rows,{...config,exclude_keywords:['환경영향']},{recentDays:7,now});
+  assert.equal(result.length,54);assert.ok(result.every(r=>!r.title.includes('환경')));assert.ok(result.every(r=>Date.parse(r.deadline)<+now));
+  assert.deepEqual(bidRecentRange(new Date('2026-11-30T15:01:00Z')),{start:'2026-11-25',end:'2026-12-01'});
+});
+test('year searches split the entire requested year into seven-day windows and use the typed keyword instead of saved include terms',async()=>{
+  const calls=[],items=[
+    {bidNtceNo:'Y1',bidNtceNm:'교량 설계',bidNtceDt:'2025-01-02 09:00:00',asignBdgtAmt:70000000},
+    {bidNtceNo:'Y2',bidNtceNm:'교량 설계',bidNtceDt:'2025-12-30 10:00:00',asignBdgtAmt:80000000},
+    {bidNtceNo:'Y3',bidNtceNm:'교량 환경 영향평가',bidNtceDt:'2025-06-10 11:00:00',asignBdgtAmt:90000000}
+  ];
+  const result=await fetchBidYear({...config,search_keywords:['공원'],exclude_keywords:['환경영향']},'synthetic-key',{keyword:'교량',year:2025},{now,pauseMs:0,fetchImpl:async input=>{
+    const url=new URL(input);calls.push(url);assert.equal(url.pathname,'/1230000/ad/BidPublicInfoService02/getBidPblancListInfoServcPPSSrch02');assert.equal(url.searchParams.get('bidNtceNm'),'교량');
+    const day=v=>v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8),start=day(url.searchParams.get('inqryBgnDt')),end=day(url.searchParams.get('inqryEndDt'));
+    assert.ok((Date.parse(end)-Date.parse(start))/86400000<=6);const selected=items.filter(r=>r.bidNtceDt.slice(0,10)>=start&&r.bidNtceDt.slice(0,10)<=end);
+    return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:selected,totalCount:selected.length}}}));
+  }});
+  assert.equal(calls.length,53);assert.equal(calls[0].searchParams.get('inqryBgnDt'),'202501010000');assert.equal(calls.at(-1).searchParams.get('inqryEndDt'),'202512312359');assert.deepEqual(result.records.map(r=>r.number),['Y2','Y1']);
+});
+test('year query rejects missing keywords and future years, limits current year to today, and cancellation does not return partial success',async()=>{
+  assert.deepEqual(bidYearQuery({keyword:'교량',year:2026},now),{keyword:'교량',year:2026,start:'2026-01-01',end:'2026-12-01'});
+  for(const input of [{keyword:'',year:2025},{keyword:'교량',year:2027}])assert.throws(()=>bidYearQuery(input,now));
+  const controller=new AbortController();let calls=0;
+  await assert.rejects(fetchBidYear(config,'synthetic-key',{keyword:'교량',year:2025},{now,pauseMs:0,signal:controller.signal,fetchImpl:async()=>{if(++calls===2)controller.abort();return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[],totalCount:0}}}));}}),error=>error.code==='CANCELLED');assert.equal(calls,2);
+});
+test('saved keyword lists support comma, full-width comma and line breaks without splitting phrases by spaces',()=>{
+  assert.deepEqual(parseKeywords('환경영향\n감리，위탁;환경 영향'),['환경영향','감리','위탁','환경 영향']);
+  const result=validateConfig({...config,exclude_keywords:['환경영향\n감리，위탁']},defaults);assert.deepEqual(result.exclude_keywords,['환경영향','감리','위탁']);
+});
+test('bid pagination follows the actual returned record count when the server returns a smaller page',async()=>{
+  let calls=0;const rows=await fetchBidRecords(config,'synthetic-key',initialState(),{now,pauseMs:0,fetchImpl:async()=>{
+    calls++;return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[{bidNtceNo:'P'+calls,bidNtceNm:'공원 설계',bidNtceDt:'2026-12-01 09:00:00',asignBdgtAmt:70000000}],totalCount:2}}}));
+  }});assert.equal(calls,2);assert.equal(rows.length,2);
+});
+test('year search can explicitly include titles and budgets excluded by the main-list settings',async()=>{
+  const result=await fetchBidYear({...config,min_budget_amount:90000000,exclude_keywords:['환경영향']},'synthetic-key',{keyword:'교량',year:2026,applyFilters:false},{now,pauseMs:0,fetchImpl:async()=>new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items:[{bidNtceNo:'UNFILTERED',bidNtceNm:'교량 환경영향평가',bidNtceDt:'2026-01-02 09:00:00',asignBdgtAmt:1000000}],totalCount:1}}}))});
+  assert.equal(result.records.length,1);
 });
 test('the manual bid screen contains closing time but no automatic-query controls',async()=>{
   const html=await readFile(new URL('../bids.html',import.meta.url),'utf8');
@@ -83,6 +123,6 @@ test('contract date presets clamp month-end and invalid query dates are rejected
   for(const q of [{keyword:'',start:'2026-12-01',end:'2026-12-01'},{keyword:'공원',start:'2026-12-02',end:'2026-12-01'},{keyword:'공원',start:'2026-02-31',end:'2026-12-01'}])assert.throws(()=>validateContractQuery(q));
 });
 test('published HTML and module imports refer to files present in the source tree',async()=>{
-  const files=['index.html','prespec.html','bids.html','contracts.html','app.mjs','shell.mjs','bids.mjs','contracts.mjs','contracts-core.mjs'];
+  const files=['index.html','prespec.html','bids.html','contracts.html','app.mjs','shell.mjs','bids.mjs','bid-search.mjs','contracts.mjs','contracts-core.mjs'];
   for(const file of files){const source=await readFile(new URL('../'+file,import.meta.url),'utf8');for(const match of source.matchAll(/(?:src|href)="\.\/([^"?#]+)|from '\.\/([^'?#]+)/g)){const target=match[1]||match[2];await assert.doesNotReject(readFile(new URL('../'+target,import.meta.url)),file+' -> '+target);}}
 });

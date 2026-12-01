@@ -1,6 +1,6 @@
 export const API_URL = 'https://apis.data.go.kr/1230000/ao/HrcspSsstndrdInfoService/getPublicPrcureThngInfoServc';
 export const DEFAULT_BRAND = '(주)삼안 국토개발본부';
-export const VERSION = '3.0.1';
+export const VERSION = '3.1.0';
 export class UserError extends Error { constructor(message, code = '') { super(message); this.code = code; } }
 export const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000);
 const pick = (item, ...keys) => clean(keys.map(k => item[k]).find(v => v !== undefined && v !== null && v !== ''));
@@ -49,6 +49,7 @@ export function matches(r, c) {
     && !c.exclude_keywords.some(k => compactTitle.includes(k.replace(/\s+/g,'')))
     && (!c.business_categories.length || c.business_categories.some(k => r.category.includes(k)));
 }
+export const parseKeywords=value=>String(value??'').split(/[,，;\r\n]+/).map(v=>v.trim()).filter(Boolean);
 export const initialState = () => ({ version: 2, records: {}, events: [], known_keys: [], initial_sync_pending: true, last_success_at: null, last_query_count: 0, failures: 0, last_error: '' });
 export function validState(value) {
   return value && value.version === 2 && value.records && typeof value.records === 'object' && !Array.isArray(value.records)
@@ -95,8 +96,9 @@ export function migrateConfig(input, defaults) {
 export function validateConfig(input, defaults) {
   const c = structuredClone(defaults);
   for (const name of ['search_keywords','exclude_keywords']) {
-    if (!Array.isArray(input[name]) || input[name].length > 100 || input[name].some(v => typeof v !== 'string' || v.length > 80)) throw new UserError('검색어는 100개 이내, 각 80자 이내로 입력하세요.');
-    c[name] = [...new Set(input[name].map(v => v.trim()).filter(Boolean))];
+    if (!Array.isArray(input[name]) || input[name].some(v => typeof v !== 'string')) throw new UserError('검색어는 100개 이내, 각 80자 이내로 입력하세요.');
+    c[name] = [...new Set(input[name].flatMap(parseKeywords))];
+    if(c[name].length>100||c[name].some(v=>v.length>80))throw new UserError('검색어는 100개 이내, 각 80자 이내로 입력하세요.');
   }
   if (!Number.isSafeInteger(input.min_budget_amount) || input.min_budget_amount < 0 || input.min_budget_amount > 1e15) throw new UserError('최소 예산을 올바르게 입력하세요.');
   if (!Number.isInteger(input.retention_weeks) || input.retention_weeks < 1 || input.retention_weeks > 520) throw new UserError('보관기간은 1~520주로 입력하세요.');

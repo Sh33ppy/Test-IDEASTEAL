@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const config=JSON.parse(await readFile(resolve(root,'assets/defaults.json'),'utf8'));
 Object.assign(config,{search_keywords:['공원'],exclude_keywords:[],min_budget_amount:10000000,auto_enabled:false});config.notification.business_hours_only=false;config.notification.weekdays_only=false;
-const files=['index.html','prespec.html','bids.html','contracts.html','styles.css','workspace.css','app.mjs','core.mjs','xlsx.mjs','tools.mjs','shell.mjs','bids.mjs','contracts-core.mjs','contracts.mjs','assets/saman.ico','assets/defaults.json'];
+const files=['index.html','prespec.html','bids.html','contracts.html','styles.css','workspace.css','app.mjs','core.mjs','xlsx.mjs','tools.mjs','shell.mjs','bids.mjs','bid-search.mjs','contracts-core.mjs','contracts.mjs','assets/saman.ico','assets/defaults.json'];
 const allowed=new Set(files),types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.ico':'image/x-icon'};
 function setup(tool){return `
 const prefix='saman.prespec.web.v2.';
@@ -36,7 +36,7 @@ window.fetch=async(resource,options)=>{
  }
  return actualFetch(resource,options);
 };
-await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=3.0.1');
+await import('/${tool==='contracts'?'contracts':'app'}.mjs?v=3.1.0');
 `;}
 http.createServer(async(req,res)=>{
  try{
@@ -44,7 +44,7 @@ http.createServer(async(req,res)=>{
   if(name.startsWith('__qa/')){const tool=name.slice(5).replace('.mjs','');if(!['prespec','bids','contracts'].includes(tool))throw new Error();res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(setup(tool));return;}
   if(!allowed.has(name)){res.writeHead(404);res.end('Not found');return;}
   let contents=await readFile(resolve(root,name));
-  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=3.0.1"`,`src="/__qa/${tool}.mjs"`);}
+  if(['prespec.html','bids.html','contracts.html'].includes(name)){const tool=name.replace('.html',''),module=tool==='contracts'?'contracts':'app';contents=contents.toString('utf8').replace(`src="./${module}.mjs?v=3.1.0"`,`src="/__qa/${tool}.mjs"`);}
   res.setHeader('Content-Type',types[extname(name)]);res.end(contents);
  }catch{res.writeHead(500);res.end('QA preview failed');}
 }).listen(4176,'127.0.0.1',()=>console.log('Local QA: http://127.0.0.1:4176 (synthetic program data)'));
