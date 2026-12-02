@@ -1,6 +1,9 @@
-import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=3.1.4';
-import {REGIONS,KINDS,LOFIN_URL,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=3.1.4';
-import {makeXlsx} from './xlsx.mjs?v=3.1.4';
+import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=4.0.0';
+import {REGIONS,KINDS,LOFIN_URL,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=4.0.0';
+import {makeXlsx} from './xlsx.mjs?v=4.0.0';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=4.0.0';
+await requirePortalSession('contracts');
+trackToolUsage('contracts');
 const $=id=>document.getElementById(id),PREFIX='saman.prespec.web.v2.',STORE='saman.contract.web.v1.cache';
 const money=new Intl.NumberFormat('ko-KR'),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 let rows=[],shown=[],ranked=[],selection='',filters={},sort={field:'date',direction:-1},controller=null,toastTimer;

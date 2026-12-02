@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const allowed=new Set(['index.html','prespec.html','bids.html','contracts.html','styles.css','workspace.css','app.mjs','core.mjs','xlsx.mjs','tools.mjs','shell.mjs','bids.mjs','bid-search.mjs','contracts-core.mjs','contracts.mjs','assets/saman.ico','assets/defaults.json']);
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.ico':'image/x-icon'};
+const allowed=new Set(['index.html', 'prespec.html', 'bids.html', 'contracts.html', 'styles.css', 'workspace.css', 'login.css', 'app.mjs', 'core.mjs', 'xlsx.mjs', 'tools.mjs', 'shell.mjs', 'bids.mjs', 'bid-search.mjs', 'contracts-core.mjs', 'contracts.mjs', 'portal.mjs', 'portal-core.mjs', 'assets/saman-logo.png', 'assets/saman-symbol.svg', 'assets/portal-config.json', 'assets/defaults.json']);
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.ico':'image/x-icon','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://localhost'),name=decodeURIComponent(url.pathname).replace(/^\//,'')||'index.html';

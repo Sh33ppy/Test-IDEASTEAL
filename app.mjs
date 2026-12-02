@@ -1,8 +1,12 @@
-import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput,parseKeywords } from './core.mjs?v=3.1.4';
-import { makeXlsx } from './xlsx.mjs?v=3.1.4';
-import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange} from './bids.mjs?v=3.1.4';
-import {initBidSearch} from './bid-search.mjs?v=3.1.4';
-import {alertStoreKey} from './tools.mjs?v=3.1.4';
+import { VERSION, DEFAULT_BRAND, UserError, initialState, validState, normalize, prune, merge, removeSelected, migrateConfig, validateConfig, inSchedule, automaticQueryDue, fetchRecords, detailUrl, kstDay, formatAnnouncementDate, formatBudgetInput, parseBudgetInput,parseKeywords } from './core.mjs?v=4.0.0';
+import { makeXlsx } from './xlsx.mjs?v=4.0.0';
+import {fetchBidRecords,normalizeBid,bidDetailUrl,visibleBidRecords,bidRecentRange} from './bids.mjs?v=4.0.0';
+import {initBidSearch} from './bid-search.mjs?v=4.0.0';
+import {alertStoreKey} from './tools.mjs?v=4.0.0';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=4.0.0';
+
+await requirePortalSession(document.documentElement.dataset.tool);
+trackToolUsage(document.documentElement.dataset.tool);
 
 const $ = id => document.getElementById(id);
 const PREFIX = 'saman.prespec.web.v2.';

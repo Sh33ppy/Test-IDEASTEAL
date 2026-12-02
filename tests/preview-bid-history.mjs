@@ -11,8 +11,8 @@ Object.assign(config,{search_keywords:['공원'],exclude_keywords:['환경영향
 const raw=Array.from({length:61},(_,i)=>({bidNtceNo:'QA-'+String(i).padStart(3,'0'),bidNtceOrd:'000',bidNtceNm:`공원 ${i>=54?'환경 영향평가':'조성 설계'} ${i} (시험 자료)`,bidNtceDt:today+' 09:'+String(i%60).padStart(2,'0')+':00',bidClseDt:offsetDay(today,-1)+' 18:00:00',asignBdgtAmt:70000000}));
 const state={...initialState(),initial_sync_pending:false,last_success_at:now,last_query_count:54};
 for(const item of raw){const r=normalizeBid(item);state.records[r.id]=r;state.events.push({key:r.id,detected_at:now,read:true});state.known_keys.push(r.id);}
-const files=['index.html','prespec.html','bids.html','contracts.html','styles.css','workspace.css','app.mjs','core.mjs','xlsx.mjs','tools.mjs','shell.mjs','bids.mjs','bid-search.mjs','contracts-core.mjs','contracts.mjs','assets/saman.ico','assets/defaults.json'];
-const allowed=new Set(files),types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.ico':'image/x-icon'};
+const files=['index.html', 'prespec.html', 'bids.html', 'contracts.html', 'styles.css', 'workspace.css', 'login.css', 'app.mjs', 'core.mjs', 'xlsx.mjs', 'tools.mjs', 'shell.mjs', 'bids.mjs', 'bid-search.mjs', 'contracts-core.mjs', 'contracts.mjs', 'portal.mjs', 'portal-core.mjs', 'assets/saman-logo.png', 'assets/saman-symbol.svg', 'assets/portal-config.json', 'assets/defaults.json'];
+const allowed=new Set(files),types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.ico':'image/x-icon','.png':'image/png','.svg':'image/svg+xml'};
 const setup=`
 if(!sessionStorage.getItem('bid-history.qa.ready')){
  localStorage.setItem('saman.prespec.web.v2.config',${JSON.stringify(JSON.stringify(config))});
@@ -33,13 +33,13 @@ window.fetch=async(resource,options)=>{
  }else{document.documentElement.dataset.qaMainCalls=String(++mainCalls);items=${JSON.stringify(raw)};}
  return new Response(JSON.stringify({response:{header:{resultCode:'00'},body:{items,totalCount:items.length}}}));
 };
-await import('/app.mjs?v=3.1.4');`;
+await import('/app.mjs?v=4.0.0');`;
 http.createServer(async(req,res)=>{
   try{
     const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';res.setHeader('Cache-Control','no-store');
     if(name==='__qa.mjs'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(setup);return;}
     if(!allowed.has(name)){res.writeHead(404);res.end('Not found');return;}
-    let data=await readFile(resolve(root,name));if(name==='bids.html')data=data.toString('utf8').replace('src="./app.mjs?v=3.1.4"','src="/__qa.mjs"');
+    let data=await readFile(resolve(root,name));if(name==='bids.html')data=data.toString('utf8').replace('src="./app.mjs?v=4.0.0"','src="/__qa.mjs"');
     res.setHeader('Content-Type',types[extname(name)]);res.end(data);
   }catch{res.writeHead(500);res.end('QA preview failed');}
 }).listen(4177,'127.0.0.1',()=>console.log('Bid QA: http://127.0.0.1:4177/#bids (61 saved / 54 eligible synthetic notices)'));
