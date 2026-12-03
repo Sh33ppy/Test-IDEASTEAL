@@ -1,5 +1,5 @@
-import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=4.1.0';
-import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=4.1.0';
+import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=4.1.1';
+import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=4.1.1';
 const frames=new Map();let active='';let pending=null;
 let session=null;
 const navigation=document.getElementById('tool-navigation'),stage=document.getElementById('tool-stage');
