@@ -1,7 +1,7 @@
-import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=4.0.0';
-import {REGIONS,KINDS,LOFIN_URL,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=4.0.0';
-import {makeXlsx} from './xlsx.mjs?v=4.0.0';
-import {requirePortalSession,trackToolUsage} from './portal.mjs?v=4.0.0';
+import {kstDay,DEFAULT_BRAND,UserError} from './core.mjs?v=4.1.0';
+import {REGIONS,KINDS,LOFIN_URL,fetchContracts,filterContracts,companySummary,subtractMonths,restoreContractRows,contractText} from './contracts-core.mjs?v=4.1.0';
+import {makeXlsx} from './xlsx.mjs?v=4.1.0';
+import {requirePortalSession,trackToolUsage} from './portal.mjs?v=4.1.0';
 await requirePortalSession('contracts');
 trackToolUsage('contracts');
 const $=id=>document.getElementById(id),PREFIX='saman.prespec.web.v2.',STORE='saman.contract.web.v1.cache';

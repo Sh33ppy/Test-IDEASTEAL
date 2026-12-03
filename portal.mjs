@@ -1,17 +1,26 @@
-import {PORTAL_SESSION,PORTAL_LOGS,displayName,verifyAccessCode,makeSession,readSession,encryptRecord} from './portal-core.mjs?v=4.0.0';
+import {PORTAL_SESSION,PORTAL_REMEMBER,PORTAL_LOGS,displayName,verifyAccessCode,makeSession,readSession,encryptRecord} from './portal-core.mjs?v=4.1.0';
 let settingsPromise;
 export function portalSettings(){return settingsPromise??=fetch('./assets/portal-config.json',{cache:'no-store'}).then(async response=>{if(!response.ok)throw new Error('로그인 설정을 불러오지 못했습니다. 새로고침해 주세요.');return response.json();});}
-export async function currentPortalSession(){try{return await readSession(sessionStorage.getItem(PORTAL_SESSION));}catch{return null;}}
+export async function currentPortalSession(){
+  try{
+    const saved=localStorage.getItem(PORTAL_REMEMBER),active=await readSession(sessionStorage.getItem(PORTAL_SESSION));
+    if(active&&(!active.remember||saved))return active;
+    sessionStorage.removeItem(PORTAL_SESSION);
+    const remembered=await readSession(saved);
+    if(!remembered||remembered.remember!==true){if(saved)localStorage.removeItem(PORTAL_REMEMBER);return null;}
+    sessionStorage.setItem(PORTAL_SESSION,saved);return {...remembered,restored:true};
+  }catch{return null;}
+}
 export async function requirePortalSession(tool){
   const session=await currentPortalSession();
-  if(!session){location.replace('./?v=4.0.0#'+tool);return new Promise(()=>{});}
+  if(!session){location.replace('./?v=4.1.0#'+tool);return new Promise(()=>{});}
   document.documentElement.dataset.portalReady='true';
   return session;
 }
 export function trackToolUsage(tool){
   const actions={'check-button':'recheck','bid-history-search':'year-search','contract-search-button':'contract-search','export-button':'export','bid-history-export':'export','contract-export-button':'export','company-export-button':'export'};
   document.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&actions[button.id]&&!button.disabled)window.parent.postMessage({type:'saman:usage',tool,action:actions[button.id]},location.origin);},true);
-  setInterval(async()=>{if(!await currentPortalSession())location.replace('./?v=4.0.0#'+tool);},60000);
+  setInterval(async()=>{if(!await currentPortalSession())location.replace('./?v=4.1.0#'+tool);},60000);
 }
 async function apiCall(config,path,body,token=''){
   if(config.provider==='google-apps-script')return googleCall(config,path,{...body,token});
@@ -30,11 +39,13 @@ function googleCall(config,path,body){
     window.addEventListener('message',receive);document.body.append(frame,form);form.submit();
   });
 }
-export async function loginPortal(name,code){
+export async function loginPortal(name,code,remember=false){
   const config=await portalSettings(),label=displayName(name),key=await verifyAccessCode(code,config);
   if(!key)throw new Error('전화번호가 맞지 않습니다. 부서에서 안내받은 번호를 입력해 주세요.');
-  let token='';if(config.apiUrl)token=(await apiCall(config,'v1/login',{name:label,code})).token;
-  const stored=await makeSession(label,key,token);sessionStorage.setItem(PORTAL_SESSION,JSON.stringify(stored));
+  let token='';if(config.apiUrl)token=(await apiCall(config,'v1/login',{name:label,code,remember:remember===true})).token;
+  const stored=await makeSession(label,key,token,Date.now(),remember===true),serialized=JSON.stringify(stored);
+  if(remember)localStorage.setItem(PORTAL_REMEMBER,serialized);else localStorage.removeItem(PORTAL_REMEMBER);
+  sessionStorage.setItem(PORTAL_SESSION,serialized);
   const session=await currentPortalSession();await recordUsage(session,'portal','login');return session;
 }
 let recordChain=Promise.resolve();
@@ -47,4 +58,4 @@ export function recordUsage(session,tool,action){
   });
   return recordChain;
 }
-export async function logoutPortal(){const session=await currentPortalSession();try{await recordUsage(session,'portal','logout');}finally{sessionStorage.removeItem(PORTAL_SESSION);}}
+export async function logoutPortal(){const session=await currentPortalSession();try{await recordUsage(session,'portal','logout');}finally{sessionStorage.removeItem(PORTAL_SESSION);localStorage.removeItem(PORTAL_REMEMBER);}}

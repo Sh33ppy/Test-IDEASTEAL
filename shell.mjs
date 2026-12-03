@@ -1,5 +1,5 @@
-import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=4.0.0';
-import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=4.0.0';
+import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=4.1.0';
+import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=4.1.0';
 const frames=new Map();let active='';let pending=null;
 let session=null;
 const navigation=document.getElementById('tool-navigation'),stage=document.getElementById('tool-stage');
@@ -38,7 +38,7 @@ async function showWorkspace(value){
   selectTool(location.hash.slice(1));
 }
 function showLogin(){session=null;active='';frames.clear();stage.replaceChildren();document.getElementById('portal-workspace').hidden=true;document.getElementById('portal-login').hidden=false;document.body.classList.add('portal-login-body');document.getElementById('portal-phone').value='';document.getElementById('portal-login-error').textContent='';document.title='국토본부 입찰 업무도구 · 삼안';document.getElementById('portal-name').focus();}
-document.getElementById('portal-login-form').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('portal-login-button');button.disabled=true;document.getElementById('portal-login-error').textContent='';try{await showWorkspace(await loginPortal(document.getElementById('portal-name').value,document.getElementById('portal-phone').value));document.getElementById('portal-phone').value='';}catch(error){document.getElementById('portal-login-error').textContent=error.message;}finally{button.disabled=false;}});
+document.getElementById('portal-login-form').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('portal-login-button');button.disabled=true;document.getElementById('portal-login-error').textContent='';try{await showWorkspace(await loginPortal(document.getElementById('portal-name').value,document.getElementById('portal-phone').value,document.getElementById('portal-remember').checked));document.getElementById('portal-phone').value='';}catch(error){document.getElementById('portal-login-error').textContent=error.message;}finally{button.disabled=false;}});
 document.getElementById('portal-logout').addEventListener('click',async()=>{try{await logoutPortal();}finally{document.getElementById('workspace-alarm').close();showLogin();}});
 setInterval(async()=>{if(session&&!await currentPortalSession())showLogin();},60000);
-try{const config=await portalSettings();if(config.apiUrl)document.getElementById('portal-collection-status').textContent='이름과 사용기록을 부서 통합 집계 서버에 보관합니다.';const existing=await currentPortalSession();if(existing)await showWorkspace(existing);else showLogin();}catch(error){document.getElementById('portal-login-error').textContent=error.message;document.getElementById('portal-login-button').disabled=true;}
+try{const config=await portalSettings();if(config.apiUrl)document.getElementById('portal-collection-status').textContent='이름과 사용기록을 부서 통합 집계 서버에 보관합니다.';const existing=await currentPortalSession();if(existing){await showWorkspace(existing);if(existing.restored)logUsage('portal','login');}else showLogin();}catch(error){document.getElementById('portal-login-error').textContent=error.message;document.getElementById('portal-login-button').disabled=true;}

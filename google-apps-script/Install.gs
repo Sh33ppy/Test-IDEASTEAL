@@ -6,13 +6,13 @@ function properties_(){return PropertiesService.getScriptProperties();}
 function safeName_(value){if(typeof value!=='string'||!value.trim()||value.trim().length>60)throw new Error('이름(아이디)을 입력해 주세요.');return value.trim();}
 function same_(a,b){a=String(a||'');b=String(b||'');if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
 function sign_(value){return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(value,properties_().getProperty('SESSION_SECRET'),Utilities.Charset.UTF_8)).replace(/=+$/,'');}
-function makeToken_(name){const text=Utilities.base64EncodeWebSafe(JSON.stringify({name:name,expires:Date.now()+12*3600000}),Utilities.Charset.UTF_8).replace(/=+$/,'');return text+'.'+sign_(text);}
+function makeToken_(name,remember){const text=Utilities.base64EncodeWebSafe(JSON.stringify({name:name,expires:Date.now()+(remember===true?30*24:12)*3600000}),Utilities.Charset.UTF_8).replace(/=+$/,'');return text+'.'+sign_(text);}
 function tokenName_(token){try{const parts=String(token||'').split('.');if(parts.length!==2||!same_(parts[1],sign_(parts[0])))return null;const item=JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString('UTF-8'));return item.expires>Date.now()?safeName_(item.name):null;}catch(error){return null;}}
 function sheet_(){const id=properties_().getProperty('LOG_SHEET_ID');if(!id)throw new Error('관리자의 기록 저장소 설정이 필요합니다.');return SpreadsheetApp.openById(id);}
 function login_(body){
   const name=safeName_(body.name),expected=properties_().getProperty('ACCESS_CODE');if(!/^\d{4}$/.test(expected||''))throw new Error('관리자의 로그인 설정이 필요합니다.');
   if(!/^\d{4}$/.test(String(body.code||''))||!same_(body.code,expected))throw new Error('전화번호가 맞지 않습니다.');
-  return {ok:true,token:makeToken_(name)};
+  return {ok:true,token:makeToken_(name,body.remember)};
 }
 function saveEvents_(body){
   if(!tokenName_(body.token))throw new Error('다시 로그인해 주세요.');

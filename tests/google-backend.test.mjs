@@ -20,6 +20,12 @@ test('Google backend rejects wrong codes and missing signatures and stores only 
   api.saveEvents_({token,records:[event]});api.saveEvents_({token,records:[event]});
   const rows=[...state.pages.values()][0].rows;assert.equal(rows.length,2);assert.ok(!JSON.stringify(rows).includes('개똥'));assert.equal(rows[1][2],JSON.stringify(event.sealed));
 });
+test('Google remembered-login tokens use the same thirty-day expiry as the web login',()=>{
+  const api=fixture().context,now=Date.now();
+  const decode=token=>JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString());
+  const regular=decode(api.login_({name:'기본',code:'1357'}).token),remembered=decode(api.login_({name:'저장',code:'1357',remember:true}).token);
+  assert.ok(Math.abs(regular.expires-now-12*3600000)<1000);assert.ok(Math.abs(remembered.expires-now-30*86400000)<1000);
+});
 test('Google setup creates one monthly trigger and monthly sends are idempotent',()=>{
   const state=fixture(),api=state.context;api.setupPortal();api.setupPortal();assert.equal(state.triggerCount,1);
   api.sendMonthlyUsageReport();api.sendMonthlyUsageReport();assert.equal(state.mails.length,1);assert.equal(state.mails[0].to,'manager@example.test');assert.ok(!state.mails[0].body.includes('1357'));assert.ok(Array.isArray(state.mails[0].attachments));

@@ -1,7 +1,9 @@
 const encoder=new TextEncoder(),decoder=new TextDecoder();
 export const PORTAL_SESSION='saman.portal.v1.session';
+export const PORTAL_REMEMBER='saman.portal.v1.remembered-session';
 export const PORTAL_LOGS='saman.portal.v1.encrypted-usage';
 export const SESSION_HOURS=12;
+export const REMEMBER_HOURS=30*24;
 export const ACTIONS=new Set(['login','logout','open','recheck','year-search','contract-search','export']);
 export const TOOL_IDS=new Set(['portal','prespec','bids','contracts']);
 export function toBase64(bytes){const data=new Uint8Array(bytes);let text='';for(let start=0;start<data.length;start+=32768)text+=String.fromCharCode(...data.subarray(start,start+32768));return btoa(text);}
@@ -35,10 +37,10 @@ export async function decryptRecord(value,key){
 export function validEvent(value){
   return !!value&&typeof value.id==='string'&&/^[\da-f-]{36}$/i.test(value.id)&&ACTIONS.has(value.action)&&TOOL_IDS.has(value.tool)&&Number.isFinite(Date.parse(value.at));
 }
-export async function makeSession(name,key,token='',now=Date.now()){
-  const value={name:displayName(name),id:crypto.randomUUID(),expires:now+SESSION_HOURS*3600000,token};
+export async function makeSession(name,key,token='',now=Date.now(),remember=false){
+  const value={name:displayName(name),id:crypto.randomUUID(),expires:now+(remember?REMEMBER_HOURS:SESSION_HOURS)*3600000,token,remember:remember===true};
   return {key:toBase64(key),proof:await encryptRecord(value,key)};
 }
 export async function readSession(serialized,now=Date.now()){
-  try{const stored=JSON.parse(serialized),key=fromBase64(stored.key),session=await decryptRecord(stored.proof,key);if(key.length!==32||session.expires<=now||session.expires>now+SESSION_HOURS*3600000||displayName(session.name)!==session.name||typeof session.id!=='string')return null;return {...session,key};}catch{return null;}
+  try{const stored=JSON.parse(serialized),key=fromBase64(stored.key),session=await decryptRecord(stored.proof,key);if(key.length!==32||!Number.isFinite(session.expires)||session.expires<=now||session.expires>now+(session.remember===true?REMEMBER_HOURS:SESSION_HOURS)*3600000||displayName(session.name)!==session.name||typeof session.id!=='string')return null;return {...session,key};}catch{return null;}
 }
