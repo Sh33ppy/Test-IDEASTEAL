@@ -1,5 +1,5 @@
-import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=4.1.1';
-import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=4.1.1';
+import {TOOLS,WORKSPACE_VERSION} from './tools.mjs?v=4.1.2';
+import {portalSettings,currentPortalSession,loginPortal,logoutPortal,recordUsage} from './portal.mjs?v=4.1.2';
 const frames=new Map();let active='';let pending=null;
 let session=null;
 const navigation=document.getElementById('tool-navigation'),stage=document.getElementById('tool-stage');
@@ -11,9 +11,9 @@ function selectTool(id,updateHash=false){
   if(!frames.has(active)){const frame=document.createElement('iframe');frame.className='tool-frame';frame.title=tool.name;frame.src='./'+tool.file+'?v='+WORKSPACE_VERSION;frame.dataset.tool=active;frames.set(active,frame);stage.append(frame);}
   for(const [name,frame]of frames)frame.hidden=name!==active;
   for(const button of navigation.querySelectorAll('button')){const selected=button.dataset.tool===active;button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));}
-  document.title=tool.name+' · 삼안 업무 도구';
+  document.title=tool.name+' · 도화 조경부 업무 도구';
   if(updateHash&&location.hash!=='#'+active)history.replaceState(null,'','#'+active);
-  logUsage(active,'open');
+  if(active!=='demo')logUsage(active,'open');
 }
 function logUsage(tool,action){recordUsage(session,tool,action).catch(()=>{document.getElementById('portal-usage-status').textContent='사용기록 저장 또는 전송에 실패했습니다. 저장 공간·연결을 확인하세요.';});}
 window.addEventListener('hashchange',()=>selectTool(location.hash.slice(1)));
@@ -37,7 +37,7 @@ async function showWorkspace(value){
   const config=await portalSettings();document.getElementById('portal-usage-status').textContent=config.apiUrl?'사용기록 통합 집계 연결됨':'통합 집계 연결 전 · 이 브라우저에 기록';
   selectTool(location.hash.slice(1));
 }
-function showLogin(){session=null;active='';frames.clear();stage.replaceChildren();document.getElementById('portal-workspace').hidden=true;document.getElementById('portal-login').hidden=false;document.body.classList.add('portal-login-body');document.getElementById('portal-phone').value='';document.getElementById('portal-login-error').textContent='';document.title='국토본부 입찰 업무도구 · 삼안';document.getElementById('portal-name').focus();}
+function showLogin(){session=null;active='';frames.clear();stage.replaceChildren();document.getElementById('portal-workspace').hidden=true;document.getElementById('portal-login').hidden=false;document.body.classList.add('portal-login-body');document.getElementById('portal-phone').value='';document.getElementById('portal-login-error').textContent='';document.title='입찰 업무도구 · 도화 조경부';document.getElementById('portal-name').focus();}
 document.getElementById('portal-login-form').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('portal-login-button');button.disabled=true;document.getElementById('portal-login-error').textContent='';try{await showWorkspace(await loginPortal(document.getElementById('portal-name').value,document.getElementById('portal-phone').value,document.getElementById('portal-remember').checked));document.getElementById('portal-phone').value='';}catch(error){document.getElementById('portal-login-error').textContent=error.message;}finally{button.disabled=false;}});
 document.getElementById('portal-logout').addEventListener('click',async()=>{try{await logoutPortal();}finally{document.getElementById('workspace-alarm').close();showLogin();}});
 setInterval(async()=>{if(session&&!await currentPortalSession())showLogin();},60000);
