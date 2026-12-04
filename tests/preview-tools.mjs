@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const config=JSON.parse(await readFile(resolve(root,'assets/defaults.json'),'utf8'));
 Object.assign(config,{search_keywords:['공원'],exclude_keywords:[],min_budget_amount:10000000,auto_enabled:false});config.notification.business_hours_only=false;config.notification.weekdays_only=false;
-const files=['index.html', 'prespec.html', 'bids.html', 'contracts.html', 'styles.css', 'workspace.css', 'login.css', 'app.mjs', 'core.mjs', 'xlsx.mjs', 'tools.mjs', 'shell.mjs', 'bids.mjs', 'bid-search.mjs', 'contracts-core.mjs', 'contracts.mjs', 'portal.mjs', 'portal-core.mjs', 'assets/saman-logo-transparent.png', 'assets/saman-logo-white.svg', 'assets/saman-symbol.svg', 'assets/portal-config.json', 'assets/defaults.json'];
+const files=['index.html', 'prespec.html', 'bids.html', 'contracts.html', 'demo.html', 'styles.css', 'workspace.css', 'login.css', 'app.mjs', 'core.mjs', 'xlsx.mjs', 'tools.mjs', 'shell.mjs', 'bids.mjs', 'bid-search.mjs', 'contracts-core.mjs', 'contracts.mjs', 'portal.mjs', 'portal-core.mjs', 'assets/portal-config.json', 'assets/defaults.json'];
 const allowed=new Set(files),types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.ico':'image/x-icon','.png':'image/png','.svg':'image/svg+xml'};
 function setup(tool){return `
 const prefix='saman.prespec.web.v2.';

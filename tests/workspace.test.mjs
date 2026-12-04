@@ -7,8 +7,9 @@ import {alertStoreKey,TOOLS} from '../tools.mjs';
 import {normalizeContract,contractDetailUrl,filterContracts,companySummary,fetchContracts,validateContractQuery,regionMatches,subtractMonths,contractText,restoreContractRows} from '../contracts-core.mjs';
 const defaults=JSON.parse(await readFile(new URL('../assets/defaults.json',import.meta.url),'utf8')),config=validateConfig(defaults,defaults);
 const now=new Date('2026-12-01T05:00:00Z');
-test('three tools have separate entry screens and bid/prespec histories do not collide',()=>{
-  assert.deepEqual(TOOLS.map(t=>t.id),['prespec','bids','contracts']);
+test('demo follows contract search and the alert histories do not collide',()=>{
+  assert.deepEqual(TOOLS.map(t=>t.id),['prespec','bids','contracts','demo']);
+  assert.deepEqual(TOOLS.at(-1),{id:'demo',name:'가짜',short:'가짜',file:'demo.html'});
   assert.notEqual(alertStoreKey('bids'),alertStoreKey('prespec'));
   assert.equal(alertStoreKey('prespec'),'saman.prespec.web.v2.state');
 });
@@ -161,6 +162,6 @@ test('contract date presets clamp month-end and invalid query dates are rejected
   for(const q of [{keyword:'',start:'2026-12-01',end:'2026-12-01'},{keyword:'공원',start:'2026-12-02',end:'2026-12-01'},{keyword:'공원',start:'2026-02-31',end:'2026-12-01'}])assert.throws(()=>validateContractQuery(q));
 });
 test('published HTML and module imports refer to files present in the source tree',async()=>{
-  const files=['index.html','prespec.html','bids.html','contracts.html','app.mjs','shell.mjs','bids.mjs','bid-search.mjs','contracts.mjs','contracts-core.mjs'];
+  const files=['index.html','prespec.html','bids.html','contracts.html','demo.html','app.mjs','shell.mjs','bids.mjs','bid-search.mjs','contracts.mjs','contracts-core.mjs'];
   for(const file of files){const source=await readFile(new URL('../'+file,import.meta.url),'utf8');for(const match of source.matchAll(/(?:src|href)="\.\/([^"?#]+)|from '\.\/([^'?#]+)/g)){const target=match[1]||match[2];await assert.doesNotReject(readFile(new URL('../'+target,import.meta.url)),file+' -> '+target);}}
 });
